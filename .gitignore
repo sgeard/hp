@@ -15,6 +15,7 @@ obj_*/
 /utest_numerical
 /utest_numerical_d
 /test_amap
+*.exe
 
 # editor / tooling artefacts
 tags/

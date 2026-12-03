@@ -1,17 +1,22 @@
 # Test harness for the hp calculator
+#
+#   tclsh test_hp.tcl ?command ...?
+# The arguments are the command that runs hp, default ./hp; `make wintest`
+# passes `podman exec -i CTR wine hp.exe` to run the suite under wine.
 
+set hp_cmd [expr {$argc > 0 ? $argv : {./hp}}]
 set n_passed 0
 set n_failed 0
 
 # Run and check the result
 proc check {opts com_string ref} {
-    global n_failed n_passed
+    global n_failed n_passed hp_cmd
     if {$opts eq {}} {
         set harg [list "$com_string ="]
     } else {
         set harg [list {*}$opts "$com_string ="]
     }
-    set result [exec -ignorestderr -- ./hp  {*}$harg]
+    set result [exec -ignorestderr -- {*}$hp_cmd {*}$harg]
     # Only report the first line if the test passes
     set brief_ref [lindex [split "$ref" \n] 0]
     if {$result eq $ref } {
@@ -301,9 +306,9 @@ check "-comma"      {point 2.5 2 *}        "5.000000"
 # Interactive input: lines fed on stdin to 'hp -np'. Each conversion confirms
 # itself before the stack dump; expression arguments never do.
 proc check_lines {opts lines ref} {
-    global n_failed n_passed
+    global n_failed n_passed hp_cmd
     set input [join [concat $lines q] \n]
-    set result [exec -ignorestderr -- ./hp -np {*}$opts << $input]
+    set result [exec -ignorestderr -- {*}$hp_cmd -np {*}$opts << $input]
     if {$result eq $ref} {
         puts "PASS: stdin [list $lines]"
         incr n_passed

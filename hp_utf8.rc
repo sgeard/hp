@@ -1,0 +1,4 @@
+// Windows resource script: embeds hp_utf8.manifest as the application
+// manifest (resource 1 of type 24, RT_MANIFEST). `make windows` compiles it
+// with windres and links the object into hp.exe.
+1 24 "hp_utf8.manifest"
