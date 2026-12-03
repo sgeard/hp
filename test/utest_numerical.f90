@@ -64,6 +64,7 @@ program utest_numerical
 
     use numerical
     use hp_maths
+    use hp_units
     use nr_test_funcs
     use AVD, T1=>avd_d1, T2=>avd_d2, avd_init=>init
 
@@ -98,6 +99,12 @@ program utest_numerical
         call check_c('c_asin', c_asin((1.0d0,0.0d0)),       cmplx(pi/2,0.0d0,8))
         call check_c('c_acos', c_acos((1.0d0,0.0d0)),       (0.0d0,0.0d0))
         call check_c('c_atan', c_atan((1.0d0,0.0d0)),       cmplx(pi/4,0.0d0,8))
+        call check_c('c_sec',  c_sec(cmplx(pi/3,0.0d0,8)),  (2.0d0,0.0d0))
+        call check_c('c_csc',  c_csc(cmplx(pi/6,0.0d0,8)),  (2.0d0,0.0d0))
+        call check_c('c_cot',  c_cot(cmplx(pi/4,0.0d0,8)),  (1.0d0,0.0d0))
+        call check_c('c_asec', c_asec((2.0d0,0.0d0)),       cmplx(pi/3,0.0d0,8))
+        call check_c('c_acsc', c_acsc((2.0d0,0.0d0)),       cmplx(pi/6,0.0d0,8))
+        call check_c('c_acot', c_acot((1.0d0,0.0d0)),       cmplx(pi/4,0.0d0,8))
         ! hyperbolic
         call check_c('c_sinh', c_sinh((0.0d0,0.0d0)),       (0.0d0,0.0d0))
         call check_c('c_cosh', c_cosh((0.0d0,0.0d0)),       (1.0d0,0.0d0))
@@ -105,6 +112,12 @@ program utest_numerical
         call check_c('c_asinh',c_asinh((0.0d0,0.0d0)),      (0.0d0,0.0d0))
         call check_c('c_acosh',c_acosh((1.0d0,0.0d0)),      (0.0d0,0.0d0))
         call check_c('c_atanh',c_atanh((0.0d0,0.0d0)),      (0.0d0,0.0d0))
+        call check_c('c_sech', c_sech((0.0d0,0.0d0)),       (1.0d0,0.0d0))
+        call check_c('c_csch', c_csch((1.0d0,0.0d0)),       cmplx(1/sinh(1.0d0),0.0d0,8))
+        call check_c('c_coth', c_coth((1.0d0,0.0d0)),       cmplx(1/tanh(1.0d0),0.0d0,8))
+        call check_c('c_asech',c_asech((1.0d0,0.0d0)),      (0.0d0,0.0d0))
+        call check_c('c_acsch',c_acsch(cmplx(1/sinh(1.0d0),0.0d0,8)), (1.0d0,0.0d0))
+        call check_c('c_acoth',c_acoth(cmplx(1/tanh(1.0d0),0.0d0,8)), (1.0d0,0.0d0))
         ! exponential / logarithmic
         call check_c('c_exp',  c_exp((0.0d0,0.0d0)),        (1.0d0,0.0d0))
         call check_c('c_exp2', c_exp2((3.0d0,0.0d0)),       (8.0d0,0.0d0))
@@ -130,6 +143,154 @@ program utest_numerical
         write(*,'(4x,a,i0,a,i0)') 'kernels - passed: ',kpass,'  failed: ',kfail
         if (kfail > 0) error stop 'hp_maths kernel test failed'
     end block maths_kernels
+
+    ! Imperial -> metric conversions (hp_units). Expected values are worked
+    ! out here from the definitions, not read back from the unit table.
+    units: block
+        integer :: p0, f0
+        p0 = kpass
+        f0 = kfail
+        write(*,'(a)') 'hp_units conversions: '
+        ! every unit name once, value 1 (catches a mistyped factor or alias)
+        call check_q('1in',    0.0254d0)
+        call check_q('1"',     0.0254d0)
+        call check_q('1ft',    0.3048d0)
+        call check_q("1'",     0.3048d0)
+        call check_q('1yd',    3*0.3048d0)
+        call check_q('1mi',    1760*3*0.3048d0)
+        call check_q('1oz',    0.45359237d0/16)
+        call check_q('1lb',    0.45359237d0)
+        call check_q('1st',    14*0.45359237d0)
+        call check_q('1floz',  4.54609d0/160)
+        call check_q('1pt',    4.54609d0/8)
+        call check_q('1gal',   4.54609d0)
+        call check_q('1acre',  4840*(3*0.3048d0)**2/1.0d4)
+        call check_q('1degF',  (1-32)*5/9.0d0)
+        call check_q('1°F',    (1-32)*5/9.0d0)
+        ! the examples in reports/UNITS-DESIGN.md
+        call check_q('72in',     1.8288d0)
+        call check_q('5''11"',   1.8034d0)
+        call check_q('5ft11in',  1.8034d0)
+        call check_q('11in5ft',  1.8034d0)                ! order is not enforced
+        call check_q('5''11.5"', 1.8161d0)
+        call check_q('7st5lb',   103*0.45359237d0)
+        call check_q('2lb3oz',   35*0.45359237d0/16)
+        call check_q('26.2mi',   42164.8128d0)
+        call check_q('1gal2pt',  10*4.54609d0/8)
+        call check_q('2.5acre',  1.0117141056d0)
+        call check_q('98.6°F',   37.0d0)
+        call check_q('98.6degF', 37.0d0)
+        call check_q('212degF',  100.0d0)
+        call check_q('.5in',     0.0127d0)
+        call check_q('5.ft',     1.524d0)
+        ! sign: applies to the whole imperial quantity before conversion
+        call check_q('-5ft6in', -1.6764d0)
+        call check_q('+1in',     0.0254d0)
+        call check_q('-40degF', -40.0d0)
+        call check_q('-40°F',   -40.0d0)
+        ! target labels
+        call check_s('label m',  label_of('1in'),   'm')
+        call check_s('label kg', label_of('1st'),   'kg')
+        call check_s('label L',  label_of('1pt'),   'L')
+        call check_s('label ha', label_of('1acre'), 'ha')
+        call check_s('label C',  label_of('1°F'),   '°C')
+        ! bad quantities, each with its reason
+        call check_bad('5ft3lb',   Q_MIXED_UNITS,   'mixed units')
+        call check_bad('1in2degF', Q_MIXED_UNITS,   'mixed units')
+        call check_bad('1degF2°F', Q_REPEATED_UNIT, 'repeated unit')
+        call check_bad('5ft6ft',   Q_REPEATED_UNIT, 'repeated unit')
+        call check_bad('5''6ft',   Q_REPEATED_UNIT, 'repeated unit')
+        call check_bad('5ft6xx',   Q_UNKNOWN_UNIT,  'unknown unit')
+        call check_bad('5ft6',     Q_UNKNOWN_UNIT,  'unknown unit')  ! trailing bare number
+        ! not quantities: left to the calculator's normal reading
+        call check_bad('ft',       Q_NOT_QUANTITY,  '')
+        call check_bad('5',        Q_NOT_QUANTITY,  '')
+        call check_bad('1e3',      Q_NOT_QUANTITY,  '')
+        call check_bad('1d3',      Q_NOT_QUANTITY,  '')
+        call check_bad('5xx',      Q_NOT_QUANTITY,  '')
+        call check_bad('1.2.3in',  Q_NOT_QUANTITY,  '')
+        call check_bad('.',        Q_NOT_QUANTITY,  '')
+        call check_bad('-',        Q_NOT_QUANTITY,  '')
+        call check_bad('',         Q_NOT_QUANTITY,  '')
+        call check_bad('(1,2)',    Q_NOT_QUANTITY,  '')
+        ! unit names
+        call check_i('is_unit(in)',    merge(1,0,is_unit('in')),   1)
+        call check_i('is_unit(°F)',    merge(1,0,is_unit('°F')),   1)
+        call check_i('is_unit(In)',    merge(1,0,is_unit('In')),   0)
+        call check_i('is_unit(inch)',  merge(1,0,is_unit('inch')), 0)
+        call check_i('is_unit(st0)',   merge(1,0,is_unit('st0')),  0)
+        call check_i('is_unit()',      merge(1,0,is_unit('')),     0)
+        ! command form agrees with the literal form
+        call check_conv('in',   72.0d0,  '72in')
+        call check_conv('''',   5.5d0,   "5.5'")
+        call check_conv('st',   7.0d0,   '7st')
+        call check_conv('gal',  2.0d0,   '2gal')
+        call check_conv('acre', 2.5d0,   '2.5acre')
+        call check_conv('degF', 98.6d0,  '98.6degF')
+        call check_conv('°F',   -40.0d0, '-40°F')
+        call check_i('convert_unit(xx)', convert_status('xx'), Q_UNKNOWN_UNIT)
+        call check_c('convert_unit_c(in)',  convert_unit_c('in', (72.0d0,12.0d0)), &
+                     (1.8288d0,0.3048d0))
+        call check_c('convert_unit_c(°F)',  convert_unit_c('°F', (212.0d0,9.0d0)), &
+                     (100.0d0,5.0d0))
+        call check_c('convert_unit_c(xx)',  convert_unit_c('xx', (1.0d0,2.0d0)), &
+                     (1.0d0,2.0d0))
+        ! decimal comma: the mark is passed in, the other mark is not a number
+        call check_r('5,5ft (comma)',     value_of('5,5ft', ','),     1.6764d0)
+        call check_r('98,6°F (comma)',    value_of('98,6°F', ','),    37.0d0)
+        call check_r('-5ft6,5in (comma)', value_of('-5ft6,5in', ','), -1.6891d0)
+        call check_r('72in (comma)',      value_of('72in', ','),      1.8288d0)
+        call check_i('5.5ft (comma)',     status_of('5.5ft', ','),    Q_NOT_QUANTITY)
+        call check_i('5,5ft (point)',     status_of('5,5ft', '.'),    Q_NOT_QUANTITY)
+        call check_i('5ft6.5in (comma)',  status_of('5ft6.5in', ','), Q_UNKNOWN_UNIT)
+        ! plain real literals: what the calculator accepts as a number
+        call check_lit('12',        '.', .true.)
+        call check_lit('+5',        '.', .true.)
+        call check_lit('-5',        '.', .true.)
+        call check_lit('2.5',       '.', .true.)
+        call check_lit('.5',        '.', .true.)
+        call check_lit('5.',        '.', .true.)
+        call check_lit('-.5',       '.', .true.)
+        call check_lit('1e3',       '.', .true.)
+        call check_lit('1d3',       '.', .true.)
+        call check_lit('1e+2',      '.', .true.)
+        call check_lit('1e-2',      '.', .true.)
+        call check_lit('1.5E-3',    '.', .true.)
+        call check_lit('2D+10',     '.', .true.)
+        call check_lit('inf',       '.', .true.)
+        call check_lit('-Inf',      '.', .true.)
+        call check_lit('Infinity',  '.', .true.)
+        call check_lit('NaN',       '.', .true.)
+        call check_lit('2,5',       ',', .true.)
+        call check_lit(',5',        ',', .true.)
+        call check_lit('1,5e-2',    ',', .true.)
+        ! ... and what a list-directed read would have taken silently
+        call check_lit('2,5',       '.', .false.)
+        call check_lit('2.5',       ',', .false.)
+        call check_lit('1/2',       '.', .false.)
+        call check_lit('2*3',       '.', .false.)
+        call check_lit('3*',        '.', .false.)
+        call check_lit(',',         '.', .false.)
+        call check_lit('1+2',       '.', .false.)
+        call check_lit('2-3',       '.', .false.)
+        call check_lit('1;2',       ',', .false.)
+        call check_lit('1,5,5',     ',', .false.)
+        call check_lit('1.2.3',     '.', .false.)
+        call check_lit('',          '.', .false.)
+        call check_lit('-',         '.', .false.)
+        call check_lit('.',         '.', .false.)
+        call check_lit('1e',        '.', .false.)
+        call check_lit('1e+',       '.', .false.)
+        call check_lit('e3',        '.', .false.)
+        call check_lit('1e2.5',     '.', .false.)
+        call check_lit('1e2e3',     '.', .false.)
+        call check_lit('--5',       '.', .false.)
+        call check_lit('5 ',        '.', .false.)
+        call check_lit('pi',        '.', .false.)
+        call check_lit('5ft',       '.', .false.)
+        write(*,'(4x,a,i0,a,i0)') 'units - passed: ',kpass-p0,'  failed: ',kfail-f0
+        if (kfail > f0) error stop 'hp_units test failed'
+    end block units
 
     ! Newton-Raphson: 1 solution
     nsolns_1: block
@@ -305,6 +466,104 @@ contains
             write(*,'(8x,a,2f0.10)') 'expected = ',expected
         end if
     end subroutine check_c
+
+    ! A literal that must convert to the expected metric value
+    subroutine check_q(token, expected)
+        character(*), intent(in) :: token
+        real(8),      intent(in) :: expected
+        type(quantity_t) :: q
+        q = parse_quantity(token)
+        if (q%ok()) then
+            call check_r(token, q%value, expected)
+        else
+            kfail = kfail + 1
+            write(*,'(4x,a,i0)') token//' - FAILED: status ',q%status
+        end if
+    end subroutine check_q
+
+    ! A token that must not convert, with its status and '???' reason
+    subroutine check_bad(token, status, reason)
+        character(*), intent(in) :: token, reason
+        integer,      intent(in) :: status
+        type(quantity_t) :: q
+        q = parse_quantity(token)
+        call check_i('status '//token, q%status, status)
+        call check_s('reason '//token, q%reason(), reason)
+    end subroutine check_bad
+
+    ! Command form against the literal form for the same value and unit
+    subroutine check_conv(name, x, token)
+        character(*), intent(in) :: name, token
+        real(8),      intent(in) :: x
+        type(quantity_t) :: qc, ql
+        qc = convert_unit(name, x)
+        ql = parse_quantity(token)
+        call check_r('convert_unit('//name//')', qc%value, ql%value)
+        call check_s('convert_unit label('//name//')', qc%label(), ql%label())
+    end subroutine check_conv
+
+    function value_of(token, mark) result(r)
+        character(*), intent(in) :: token
+        character(1), intent(in) :: mark
+        real(8) :: r
+        type(quantity_t) :: q
+        q = parse_quantity(token, mark)
+        r = merge(q%value, huge(r), q%ok())
+    end function value_of
+
+    function status_of(token, mark) result(r)
+        character(*), intent(in) :: token
+        character(1), intent(in) :: mark
+        integer :: r
+        type(quantity_t) :: q
+        q = parse_quantity(token, mark)
+        r = q%status
+    end function status_of
+
+    subroutine check_lit(text, mark, expected)
+        character(*), intent(in) :: text
+        character(1), intent(in) :: mark
+        logical,      intent(in) :: expected
+        call check_i('is_real_literal('//text//') mark '//mark, &
+                     merge(1,0,is_real_literal(text, mark)), merge(1,0,expected))
+    end subroutine check_lit
+
+    function label_of(token) result(r)
+        character(*), intent(in) :: token
+        character(len=:), allocatable :: r
+        type(quantity_t) :: q
+        q = parse_quantity(token)
+        r = q%label()
+    end function label_of
+
+    function convert_status(name) result(r)
+        character(*), intent(in) :: name
+        integer :: r
+        type(quantity_t) :: q
+        q = convert_unit(name, 1.0d0)
+        r = q%status
+    end function convert_status
+
+    subroutine check_i(name, got, expected)
+        character(*), intent(in) :: name
+        integer,      intent(in) :: got, expected
+        if (got == expected) then
+            kpass = kpass + 1
+        else
+            kfail = kfail + 1
+            write(*,'(4x,2(a,i0))') name//' - FAILED: got ',got,' != ',expected
+        end if
+    end subroutine check_i
+
+    subroutine check_s(name, got, expected)
+        character(*), intent(in) :: name, got, expected
+        if (got == expected .and. len(got) == len(expected)) then
+            kpass = kpass + 1
+        else
+            kfail = kfail + 1
+            write(*,'(4x,a)') name//' - FAILED: got "'//got//'" != "'//expected//'"'
+        end if
+    end subroutine check_s
 
     subroutine check_r(name, got, expected)
         character(*), intent(in) :: name

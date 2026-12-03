@@ -209,6 +209,8 @@ module rpn_stack
     real(8), parameter :: to_rad = pi/180
     real(8), parameter :: to_deg = 180/pi
 
+    ! Decimal mode: 'POINT' (2.5, separator ',') or 'COMMA' (2,5, separator ';').
+    ! The value is what the decimal= specifier takes. Point unless asked.
     character(5), private :: decimal = 'POINT'
     
     integer                  :: nroots = 0
@@ -370,6 +372,66 @@ module rpn_stack
             type(rpn_t), intent(in) :: a
             type(rpn_t) :: r
         end function ahtangent_fr
+
+        module function secant_fr(a) result(r)
+            type(rpn_t), intent(in) :: a
+            type(rpn_t) :: r
+        end function secant_fr
+
+        module function cosecant_fr(a) result(r)
+            type(rpn_t), intent(in) :: a
+            type(rpn_t) :: r
+        end function cosecant_fr
+
+        module function cotangent_fr(a) result(r)
+            type(rpn_t), intent(in) :: a
+            type(rpn_t) :: r
+        end function cotangent_fr
+
+        module function hsecant_fr(a) result(r)
+            type(rpn_t), intent(in) :: a
+            type(rpn_t) :: r
+        end function hsecant_fr
+
+        module function hcosecant_fr(a) result(r)
+            type(rpn_t), intent(in) :: a
+            type(rpn_t) :: r
+        end function hcosecant_fr
+
+        module function hcotangent_fr(a) result(r)
+            type(rpn_t), intent(in) :: a
+            type(rpn_t) :: r
+        end function hcotangent_fr
+
+        module function asecant_fr(a) result(r)
+            type(rpn_t), intent(in) :: a
+            type(rpn_t) :: r
+        end function asecant_fr
+
+        module function acosecant_fr(a) result(r)
+            type(rpn_t), intent(in) :: a
+            type(rpn_t) :: r
+        end function acosecant_fr
+
+        module function acotangent_fr(a) result(r)
+            type(rpn_t), intent(in) :: a
+            type(rpn_t) :: r
+        end function acotangent_fr
+
+        module function ahsecant_fr(a) result(r)
+            type(rpn_t), intent(in) :: a
+            type(rpn_t) :: r
+        end function ahsecant_fr
+
+        module function ahcosecant_fr(a) result(r)
+            type(rpn_t), intent(in) :: a
+            type(rpn_t) :: r
+        end function ahcosecant_fr
+
+        module function ahcotangent_fr(a) result(r)
+            type(rpn_t), intent(in) :: a
+            type(rpn_t) :: r
+        end function ahcotangent_fr
     
         module function exp_2_fr(a) result(r)
             type(rpn_t), intent(in) :: a
@@ -416,18 +478,6 @@ module rpn_stack
             real(8), allocatable :: res(:)
         end function W
 
-        module function W_plus(u, err) result(res)
-            type(T1), intent(in) :: u
-            integer, optional, intent(out) :: err
-            type(T1)             :: res
-        end function W_plus
-
-        module function W_minus(u, err) result(res)
-            type(T1), intent(in) :: u
-            integer, optional, intent(out) :: err
-            type(T1)             :: res
-        end function W_minus
-
         module function fact_fr(a) result(r)
             type(rpn_t), intent(in) :: a
             type(rpn_t) :: r
@@ -470,9 +520,28 @@ module rpn_stack
             real(8) ::r
         end function round
         
-        module subroutine init(lang)
-            character(5), intent(in), optional :: lang
+        module subroutine init()
         end subroutine init
+
+        !! Select decimal-comma (.true.) or decimal-point (.false.) mode
+        module subroutine set_decimal_comma(on)
+            logical, intent(in) :: on
+        end subroutine set_decimal_comma
+
+        !! 'POINT' or 'COMMA', for the decimal= specifier
+        module function decimal_mode() result(r)
+            character(5) :: r
+        end function decimal_mode
+
+        !! The decimal mark of the current mode: '.' or ','
+        module function decimal_mark() result(r)
+            character(1) :: r
+        end function decimal_mark
+
+        !! Separator of complex parts and stats pairs: ',' or ';'
+        module function value_separator() result(r)
+            character(1) :: r
+        end function value_separator
 
         module subroutine set_places(n)
             integer, intent(in) :: n

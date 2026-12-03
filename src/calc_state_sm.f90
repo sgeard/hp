@@ -1,4 +1,6 @@
 submodule (calc_state) calc_state_sm
+    use hp_units, only: quantity_t, Q_NOT_QUANTITY, parse_quantity, is_unit, &
+                        convert_unit, convert_unit_c, unit_names, is_real_literal
     implicit none
 
 contains
@@ -10,9 +12,6 @@ contains
         real(8), parameter :: g  = 6.67430d-11  ! Gravitational constant (G)
         real(8), parameter :: e  = exp(1.0d0)   ! 'e'
         real(8), parameter :: c  = 2.99792458d8 ! Speed of light (m/s)
-        integer            :: stat
-        logical            :: lang_en
-        character(5)       :: lang
 
         call stack%set_legend(['x:','y:','z:','s:','t:'])
         degrees_mode = .true.
@@ -28,15 +27,9 @@ contains
         call constants%set('two_pi',2*pi)
         call constants%set('pi_over_2',pi/2)
 
-        ! Try to read the LANG environment variable
-        call get_environment_variable('LANG',lang,status=stat)
-        lang_en = stat /= 0
-        if (.not. lang_en) then
-            lang_en = merge(.true.,.false.,lang(1:3) == 'en_')
-        end if
-        lang = merge('POINT','COMMA',lang_en)
-
-        call rpn_s_init(lang)
+        ! Decimal point unless asked (-comma / 'comma'): the locale is not consulted
+        call set_decimal_comma(.false.)
+        call rpn_s_init()
     end subroutine state_init
 
     module subroutine show_stack()
@@ -75,10 +68,20 @@ contains
         complex_mode = on
     end subroutine set_complex_mode
 
+    module subroutine set_comma_mode(on)
+        logical, intent(in) :: on
+        call set_decimal_comma(on)
+    end subroutine set_comma_mode
+
     module function is_verbose() result(r)
         logical :: r
         r = verbosity > 0
     end function is_verbose
+
+    module subroutine set_interactive(on)
+        logical, intent(in) :: on
+        interactive = on
+    end subroutine set_interactive
 
     module subroutine help()
         write(6,'(/a)') 'Command Calculator'
@@ -93,18 +96,25 @@ contains
         write(6,'(a)')  '       -c : start in complex mode'
         write(6,'(a)')  '       -v : start in verbose mode (the stack is shown after every action)'
         write(6,'(a)')  '      -np : do not display a prompt'
+        write(6,'(a)')  '   -comma : start in decimal-comma mode'
         write(6,'(a/)') '       -d : display actions, useful for debugging'
         write(6,'(a/)') '-------------------------------------------------------------------------------'
         write(6,'(a)')  'Operators : + - * / ^ ^/x ^x ^2 ^/2 ^3 ^/3 ^*2 ^*10 || ! %'
         write(6,'(a)')  'Constants : pi e g G c two_pi pi_over_2'
         write(6,'(a)')  'Functions : sin cos tan asin acos atan sinh cosh tanh log2 log lg len sq sqrt cb cbrt'
+        write(6,'(a)')  '            sec csc cot asec acsc acot sech csch coth asech acsch acoth'
+        write(6,'(a)')  '            (cosec acosec cosech acosech are aliases for the csc forms)'
         write(6,'(a)')  '            alog2 alog alog10 gamma ncr npr rem int nint'
         write(6,'(a)')  '            W (LambertW function) if -1/e < x < 0 W0 is placed in the x and W-1 in y'
         write(6,'(a)')  ' Controls : fix[0-9] clx cl cla ss'
-        write(6,'(a)')  '    Modes : real complex verbose terse degrees radians'
+        write(6,'(a)')  '    Modes : real complex verbose terse degrees radians point comma'
+        write(6,'(a)')  '            (complex mode trig always uses radians)'
+        write(6,'(a)')  '            (comma mode: 2,5  (1,5;2)  { 1,5;2 3;4 } and the same on output)'
         write(6,'(a)')  ' Memories : n=0...9  st<n> sw<n> rc<n> cl<n> m<n>+ m<n>- m<n>* m<n>/ msh'
         write(6,'(a)')  '  Complex : ri _ || to_pol to_cart'
         write(6,'(a)')  '  Actions : 1/ -- R r ? > < split drop'
+        write(6,'(a)')  '    Units : '//unit_names()
+        write(6,'(a)')  '            imperial -> m kg L ha °C, e.g. 5''11" 7st5lb 98.6°F or 72 in'
         write(6,'(a)')  '    Stats : { x1 x2 ... } { x1,y1 x2,y2 ... }'
         write(6,'(a)')  '            n ux sx mx lqx uqx uy sy my lqy uqy a b cov corr'
         write(6,'(a/)') '    Quits : = q'
@@ -148,7 +158,8 @@ contains
 
             else
                 ! All elements must be the same so either all x or all x,y
-                idx = index(command,',')
+                ! (x;y in comma mode)
+                idx = index(command,value_separator())
                 if (n_seq == 0) then
                     seq_is_x = (idx == 0)
                 end if
@@ -156,13 +167,13 @@ contains
                     goto 901
                 end if
                 if (seq_is_x) then
-                    read(command,*,err=901,end=901) r
+                    if (.not. read_number(command, r)) goto 901
                     im = 0
                 else
-                    ! a pair is exactly  x,y  -- reject a second comma or a missing half
-                    if (index(command(idx+1:),',') /= 0) goto 901
-                    read(command(1:idx-1),*,err=901,end=901) r
-                    read(command(idx+1:),*,err=901,end=901) im
+                    ! a pair is exactly  x,y  -- reject a second separator or a missing half
+                    if (index(command(idx+1:),value_separator()) /= 0) goto 901
+                    if (.not. read_number(command(1:idx-1), r)) goto 901
+                    if (.not. read_number(command(idx+1:), im)) goto 901
                 end if
                 ! Initial allocation
                 if (n_seq == 0 .and. .not. allocated(x_seq)) then
@@ -455,6 +466,42 @@ contains
         case('atanh')
             call invoke_unary(ahtangent_fr, command)
 
+        case('sec')
+            call invoke_unary(secant_fr, command)
+
+        case('csc','cosec')
+            call invoke_unary(cosecant_fr, command)
+
+        case('cot')
+            call invoke_unary(cotangent_fr, command)
+
+        case('sech')
+            call invoke_unary(hsecant_fr, command)
+
+        case('csch','cosech')
+            call invoke_unary(hcosecant_fr, command)
+
+        case('coth')
+            call invoke_unary(hcotangent_fr, command)
+
+        case('asec')
+            call invoke_unary(asecant_fr, command)
+
+        case('acsc','acosec')
+            call invoke_unary(acosecant_fr, command)
+
+        case('acot')
+            call invoke_unary(acotangent_fr, command)
+
+        case('asech')
+            call invoke_unary(ahsecant_fr, command)
+
+        case('acsch','acosech')
+            call invoke_unary(ahcosecant_fr, command)
+
+        case('acoth')
+            call invoke_unary(ahcotangent_fr, command)
+
         case('atan2')
             call invoke_binary(atangent2_fr, command)
 
@@ -586,6 +633,12 @@ contains
         case('mR','REAL','real')
            complex_mode = .false.
 
+        case('point')
+           call set_decimal_comma(.false.)
+
+        case('comma')
+           call set_decimal_comma(.true.)
+
         case('mV','VERBOSE','verbose')
            veMode = .true.
 
@@ -601,6 +654,7 @@ contains
            else
               write(6,advance='no',fmt='(a)') ' ; mode = real'
            end if
+           write(6,advance='no',fmt='(2a)') ' ; decimal = ',merge('comma','point',decimal_mark() == ',')
            write(6,advance='no',fmt='(a,i0)') ' ; stack size = ',stack%get_size()
            write(6,'(a/)') ''
 
@@ -608,6 +662,29 @@ contains
            call help
 
         case default
+            ! Units: a bare unit name converts x; a quantity literal pushes
+            ! its metric value. Anything else keeps the reading below.
+            if (is_unit(command)) then
+                call apply_unit(command)
+                return
+            end if
+            quantity: block
+                type(quantity_t) :: q
+                character(len=:), allocatable :: s
+                q = parse_quantity(command, decimal_mark())
+                if (q%status == Q_NOT_QUANTITY) exit quantity
+                if (q%ok()) then
+                    call stack%push(cmplx(q%value,0.0d0,8))
+                    if (interactive) then
+                        call to_string(q%value, s)
+                        write(6,'(a)') command//' = '//s//' '//q%label()
+                    end if
+                else
+                    write(6,'(a)') command//' ??? '//q%reason()
+                end if
+                return
+            end block quantity
+
             ! Process constants first
             block
                 integer :: lc,split_idx,end_idx
@@ -617,19 +694,21 @@ contains
                 is_integer = (index(command,'.') == 0)
                 if (complex_mode) then
                     if (command(1:1) == '(') then
-                        split_idx = index(command,',')
+                        ! (re,im) -- (re;im) in comma mode
+                        split_idx = index(command,value_separator())
                         end_idx = index(command,')')
+                        if (split_idx == 0 .or. end_idx < split_idx) goto 901
                         re_comp = command(2:split_idx-1)
                         im_comp = command(split_idx+1:end_idx-1)
                         if (constants%contains(re_comp)) then
                             z%re = constants%get_value(re_comp)
                         else
-                            read(re_comp,*,err=901,end=901) z%re
+                            if (.not. read_number(re_comp, z%re)) goto 901
                         end if
                         if (constants%contains(im_comp)) then
                             z%im = constants%get_value(im_comp)
                         else
-                            read(im_comp,*,err=901,end=901) z%im
+                            if (.not. read_number(im_comp, z%im)) goto 901
                         end if
                         if (command(lc:lc) == 'p') then
                             call stack%push(z,.false.)
@@ -640,7 +719,7 @@ contains
                         if (constants%contains(command)) then
                             x = constants%get_value(command)
                         else
-                            read(command,*,err=901,end=901) x
+                            if (.not. read_number(command, x)) goto 901
                         end if
                         call stack%push(cmplx(x,0.0d0,8))
                     end if
@@ -651,7 +730,7 @@ contains
                     else if (stats%contains(command)) then
                         x = stats%get_value(command)
                     else
-                        read(command,*,err=901,end=901) x
+                        if (.not. read_number(command, x)) goto 901
                     end if
                     call stack%push(cmplx(x,0.0d0,8))
                 end if
@@ -741,7 +820,7 @@ contains
         call to_string(x, fmt_x)
         if (present(y)) then
             call to_string(y, fmt_y)
-            fmt_x = fmt_x//' , '//fmt_y
+            fmt_x = fmt_x//' '//value_separator()//' '//fmt_y
         end if
         write(6,'(a)') name//fmt_x
     end subroutine print_value
@@ -847,6 +926,23 @@ contains
         call rz%set_value(zs,is_cart)
     end subroutine update_angle_unit
 
+    ! Read one number in the current decimal mode. The text is checked against
+    ! the number grammar first: a list-directed read on its own accepts 1/2
+    ! (as 1), 2*3 (as 3), 1+2 (as 100) and null values without complaint.
+    ! x is left alone unless the read succeeds.
+    function read_number(text, x) result(ok)
+        character(*), intent(in) :: text
+        real(8), intent(inout)   :: x
+        logical :: ok
+        real(8) :: v
+        integer :: ios
+        ok = is_real_literal(text, decimal_mark())
+        if (.not. ok) return
+        read(text, *, decimal=decimal_mode(), iostat=ios) v
+        ok = ios == 0
+        if (ok) x = v
+    end function read_number
+
     ! Stack-underflow guard: report like an unknown command and leave the
     ! stack untouched so the following stack dump shows the unchanged state
     function require_operands(n, command) result(r)
@@ -892,6 +988,47 @@ contains
             call stack%set(action(us,zs))
         end if
     end subroutine invoke_binary
+
+    ! Unit command: x (in unit `command`) becomes its metric value, in place.
+    ! Complex mode mirrors invoke_unary: a polar x is converted on its
+    ! cartesian value and returned polar.
+    subroutine apply_unit(command)
+        character(*), intent(in) :: command
+        type(quantity_t) :: q
+        type(rpn_t)      :: z
+        complex(8)       :: old, w
+        logical          :: is_cart
+        character(len=:), allocatable :: s_old, s_new
+
+        if (.not. require_operands(1, command)) return
+        z = stack%peek(1)
+        if (complex_mode) then
+            is_cart = z%is_cartesian()
+            if (.not. is_cart) then
+                z = to_cartesian(z)
+            end if
+            old = z%get_value()
+            w = convert_unit_c(command, old)
+            call z%set_value(w)
+            if (.not. is_cart) then
+                z = to_polar(z)
+            end if
+        else
+            old = z%get_value()
+            q = convert_unit(command, old%re)
+            w = cmplx(q%value, old%im, 8)
+            call z%set_value(w)
+        end if
+        call stack%set(z)
+
+        ! Confirm only a real conversion (in complex mode both parts are checked)
+        if (interactive .and. old%im == 0 .and. w%im == 0) then
+            q = convert_unit(command, old%re)
+            call to_string(old%re, s_old)
+            call to_string(q%value, s_new)
+            write(6,'(a)') s_old//' '//command//' = '//s_new//' '//q%label()
+        end if
+    end subroutine apply_unit
 
     subroutine invoke_unary(action, command)
         procedure(unary_f), pointer, intent(in) :: action

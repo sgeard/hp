@@ -1,4 +1,4 @@
-.PHONY: all clean veryclean distclean utest ftest help
+.PHONY: all clean veryclean distclean utest ftest tktest check help
 .SUFFIXES:
 .DEFAULT_GOAL := all
 
@@ -43,6 +43,7 @@ LFLAGS  := $(F_LOPTS) -L$(idir) -l$(ADIFF_LIB)
 
 # --- Sources (modules live in src/, the program in app/, tests in test/) ---
 HP_SRC = numerical.f90 numerical_sm.f90 hp_maths.f90 hp_maths_sm.f90 \
+         hp_units.f90 hp_units_sm.f90 \
          linked_list.f90 linked_list_sm.f90 amap.f90 \
          rpn_stack.f90 rpn_stack_sm.f90 \
          calc_state.f90 calc_state_sm.f90 \
@@ -75,6 +76,11 @@ $(ODIR)/hp_maths.o $(ODIR)/hp_maths.mod &: src/hp_maths.f90 | $(ODIR)
 	$(F) -c $(F_OPTS) -o $(ODIR)/hp_maths.o $<
 	@touch $(ODIR)/hp_maths.mod
 
+# Imperial -> metric units and the number grammar (pure, no dependencies)
+$(ODIR)/hp_units.o $(ODIR)/hp_units.mod &: src/hp_units.f90 | $(ODIR)
+	$(F) -c $(F_OPTS) -o $(ODIR)/hp_units.o $<
+	@touch $(ODIR)/hp_units.mod
+
 # libc wrappers (signal/_exit graceful-exit shim, iso_c_binding only)
 $(ODIR)/clib.o $(ODIR)/clib.mod &: src/clib.f90 | $(ODIR)
 	$(F) -c $(F_OPTS) -o $(ODIR)/clib.o $<
@@ -85,6 +91,9 @@ $(ODIR)/numerical_sm.o: src/numerical_sm.f90 $(ODIR)/numerical.mod $(AVD_MOD) | 
 	$(F) -c $(F_OPTS) -o $@ $<
 
 $(ODIR)/hp_maths_sm.o: src/hp_maths_sm.f90 $(ODIR)/hp_maths.mod | $(ODIR)
+	$(F) -c $(F_OPTS) -o $@ $<
+
+$(ODIR)/hp_units_sm.o: src/hp_units_sm.f90 $(ODIR)/hp_units.mod | $(ODIR)
 	$(F) -c $(F_OPTS) -o $@ $<
 
 $(ODIR)/linked_list_sm.o: src/linked_list_sm.f90 $(ODIR)/linked_list.mod | $(ODIR)
@@ -102,12 +111,13 @@ $(ODIR)/calc_state.o $(ODIR)/calc_state.mod &: src/calc_state.f90 $(ODIR)/rpn_st
 	$(F) -c $(F_OPTS) -o $(ODIR)/calc_state.o $<
 	@touch $(ODIR)/calc_state.mod
 
-$(ODIR)/calc_state_sm.o: src/calc_state_sm.f90 $(ODIR)/calc_state.mod $(ODIR)/rpn_stack.mod | $(ODIR)
+$(ODIR)/calc_state_sm.o: src/calc_state_sm.f90 $(ODIR)/calc_state.mod $(ODIR)/rpn_stack.mod $(ODIR)/hp_units.mod | $(ODIR)
 	$(F) -c $(F_OPTS) -o $@ $<
 
 # --- Targets ---
 
-UTEST_OBJS := $(ODIR)/numerical.o $(ODIR)/numerical_sm.o $(ODIR)/hp_maths.o $(ODIR)/hp_maths_sm.o
+UTEST_OBJS := $(ODIR)/numerical.o $(ODIR)/numerical_sm.o $(ODIR)/hp_maths.o $(ODIR)/hp_maths_sm.o \
+              $(ODIR)/hp_units.o $(ODIR)/hp_units_sm.o
 
 HP_OBJS := $(addprefix $(ODIR)/,$(HP_SRC:.f90=.o))
 
@@ -126,6 +136,12 @@ $(ODIR):
 ftest: hp$(EXT)
 	@tclsh test_hp.tcl
 
+# Tests for the exe side of the Tk front-end (plain tclsh, no display needed)
+tktest: hp$(EXT)
+	@tclsh test_hp_tk.tcl
+
+check: utest ftest
+
 clean:
 	@rm -vf $(ODIR)/*.o $(ODIR)/*.mod $(ODIR)/*.smod *~ hp$(EXT) utest_numerical$(EXT) $(OPTIONS_FNAME)
 
@@ -136,7 +152,7 @@ distclean:
 	@rm -vrf obj_* *~ *.mod *.smod foptions_*.mk depends.mk hp hp_d utest_numerical utest_numerical_d
 
 help:
-	@echo "Targets : all, utest, ftest, clean, veryclean, distclean"
+	@echo "Targets : all, utest, ftest, tktest, check (utest ftest), clean, veryclean, distclean"
 	@echo "Options : F=gfortran|ifx|lfortran|flang (default ifx)  debug=1"
 	@echo "HP_SRC  = $(HP_SRC)"
 	@echo "HP_OBJS = $(HP_OBJS)"

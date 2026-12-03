@@ -41,12 +41,12 @@ module clib
         end function mkdirat
 
         ! void (*signal(int signum, void (*handler)(int)))(int);
-        function signal(signum, handler) result(previous) bind(c)
+        function c_signal(signum, handler) result(previous) bind(c, name='signal')
             import
             integer(c_int), value :: signum
             type(c_funptr), value :: handler
             type(c_funptr)        :: previous
-        end function signal
+        end function c_signal
 
         ! ssize_t write(int fd, const void *buf, size_t count);
         function posix_write(fd, buf, count) result(nwritten) bind(c, name='write')
@@ -73,8 +73,8 @@ contains
     subroutine install_exit_handlers()
         implicit none
         type(c_funptr) :: ignored
-        ignored = signal(SIGINT,  c_funloc(on_interrupt))
-        ignored = signal(SIGQUIT, c_funloc(on_interrupt))
+        ignored = c_signal(SIGINT,  c_funloc(on_interrupt))
+        ignored = c_signal(SIGQUIT, c_funloc(on_interrupt))
     end subroutine install_exit_handlers
 
     ! Signal handler. Only write(2) and _exit(2) are used -- both are on the

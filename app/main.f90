@@ -31,7 +31,7 @@ program hp15c
     ! Exit cleanly on Ctrl-C / Ctrl-\ instead of dumping core
     call install_exit_handlers()
 
-    ! All calculator state (stack, registers, constants, modes, locale) lives in
+    ! All calculator state (stack, registers, constants, modes) lives in
     ! the calc_state module; the program owns only the input/token layer.
     call state_init()
 
@@ -47,6 +47,10 @@ program hp15c
 
         else if (buff(1:argl) == '-c') then
             call set_complex_mode(.true.)
+            cycle
+
+        else if (buff(1:argl) == '-comma') then
+            call set_comma_mode(.true.)
             cycle
 
         else if (buff(1:argl) == '-v') then
@@ -90,6 +94,10 @@ program hp15c
     if (.not. have_expression) then
         call show_stack()
     end if
+
+    ! Unit conversions confirm themselves only on interactive lines, so
+    ! argument expressions (scripted use) keep their bare output
+    call set_interactive(.true.)
 
     ! Loop until quit
     all :do

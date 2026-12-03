@@ -81,6 +81,42 @@ contains
         w = atan(z)
     end function c_atan
 
+    pure module function c_sec(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = 1/cos(z)
+    end function c_sec
+
+    pure module function c_csc(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = 1/sin(z)
+    end function c_csc
+
+    pure module function c_cot(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = 1/tan(z)
+    end function c_cot
+
+    pure module function c_asec(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = acos(1/z)
+    end function c_asec
+
+    pure module function c_acsc(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = asin(1/z)
+    end function c_acsc
+
+    pure module function c_acot(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = atan(1/z)
+    end function c_acot
+
     ! --- hyperbolic ---
 
     pure module function c_sinh(z) result(w)
@@ -118,6 +154,42 @@ contains
         complex(real64)             :: w
         w = atanh(z)
     end function c_atanh
+
+    pure module function c_sech(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = 1/cosh(z)
+    end function c_sech
+
+    pure module function c_csch(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = 1/sinh(z)
+    end function c_csch
+
+    pure module function c_coth(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = 1/tanh(z)
+    end function c_coth
+
+    pure module function c_asech(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = acosh(1/z)
+    end function c_asech
+
+    pure module function c_acsch(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = asinh(1/z)
+    end function c_acsch
+
+    pure module function c_acoth(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = atanh(1/z)
+    end function c_acoth
 
     ! --- exponential / logarithmic ---
 

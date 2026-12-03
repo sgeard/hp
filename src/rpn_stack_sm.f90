@@ -189,9 +189,9 @@ contains
             call to_string(z%re,str_re)
             call to_string(z%im,str_im)
             if (se%is_cartesian()) then
-                write(unit,'(a)', iostat=iostat, iomsg=iomsg) '('//str_re//','//str_im//')'
+                write(unit,'(a)', iostat=iostat, iomsg=iomsg) '('//str_re//value_separator()//str_im//')'
             else
-                write(unit,'(a)', iostat=iostat, iomsg=iomsg) '('//str_re//','//str_im//') p'
+                write(unit,'(a)', iostat=iostat, iomsg=iomsg) '('//str_re//value_separator()//str_im//') p'
             end if
         else
             call to_string(z%re,str_re)
@@ -200,24 +200,31 @@ contains
 
     end subroutine write_rpns
     
-    ! Convert real to string inserting a leading 0 if necessary
+    ! Convert real to string inserting a leading 0 if necessary.
+    ! Every displayed value passes through here, so a signed zero is
+    ! normalised once: -0.0 shows as 0 whatever the compiler produced.
     module subroutine to_string(x, str)
         real(8), intent(in) :: x
         character(len=:), allocatable, intent(out) :: str
         character(len=32) :: s
+        character(1) :: mark
+        real(8) :: v
+        mark = decimal_mark()
+        v = merge(0.0d0, x, x == 0)
         s = ' '
         if (f_small == 'i0') then
-            write(s,fmt='('//f_small//')') nint(x)
+            write(s,fmt='('//f_small//')') nint(v)
         else
-            if (x == 0 .or. (abs(x) < 1.0d7 .and. abs(x) > 1.0d-7)) then
-                write(s(2:),fmt='('//f_small//')') x
+            if (v == 0 .or. (abs(v) < 1.0d7 .and. abs(v) > 1.0d-7)) then
+                write(s(2:),fmt='('//f_small//')',decimal=decimal) v
             else
-                write(s(2:),fmt='('//f_large//')') x
+                write(s(2:),fmt='('//f_large//')',decimal=decimal) v
             end if
-            if (s(2:3) == '-.') then
-                s(1:3) = '-0.'
-            else if (s(2:2) == '.') then
-                s(1:2) = '0.'
+            ! f0.d drops the leading zero
+            if (s(2:3) == '-'//mark) then
+                s(1:3) = '-0'//mark
+            else if (s(2:2) == mark) then
+                s(1:2) = '0'//mark
             end if
         end if
         str = trim(adjustl(s))
@@ -546,22 +553,29 @@ contains
         r = rpn_t(c_negate(a%zdata))
     end function chs_fr
     
+    ! Factor taking a circular-trig argument from the user's angle unit to
+    ! radians. Complex mode always works in radians, as on the HP-15C.
+    pure function trig_to_rad() result(s)
+        real(8) :: s
+        s = merge(to_rad, 1.0d0, degrees_mode .and. .not. complex_mode)
+    end function trig_to_rad
+
     module function sine_fr(a) result(r)
         type(rpn_t), intent(in) :: a
         type(rpn_t) :: r
-        r = rpn_t(c_sin(a%zdata * merge(to_rad,1.0d0,degrees_mode)))
+        r = rpn_t(c_sin(a%zdata * trig_to_rad()))
     end function sine_fr
 
     module function cosine_fr(a) result(r)
         type(rpn_t), intent(in) :: a
         type(rpn_t) :: r
-        r = rpn_t(c_cos(a%zdata * merge(to_rad,1.0d0,degrees_mode)))
+        r = rpn_t(c_cos(a%zdata * trig_to_rad()))
     end function cosine_fr
 
     module function tangent_fr(a) result(r)
         type(rpn_t), intent(in) :: a
         type(rpn_t) :: r
-        r = rpn_t(c_tan(a%zdata * merge(to_rad,1.0d0,degrees_mode)))
+        r = rpn_t(c_tan(a%zdata * trig_to_rad()))
     end function tangent_fr
 
     module function hsine_fr(a) result(r)
@@ -585,29 +599,19 @@ contains
     module function asine_fr(a) result(r)
         type(rpn_t), intent(in) :: a
         type(rpn_t) :: r
-        ! In complex mode do nt convert to degrees
-        if (complex_mode) then
-            r = rpn_t(c_asin(a%zdata))
-        else
-            r = rpn_t(c_asin(a%zdata) * merge(1/to_rad,1.0d0,degrees_mode))
-        end if
+        r = rpn_t(c_asin(a%zdata) / trig_to_rad())
     end function asine_fr
 
     module function acosine_fr(a) result(r)
         type(rpn_t), intent(in) :: a
         type(rpn_t) :: r
-        ! In complex mode do nt convert to degrees
-        if (complex_mode) then
-            r = rpn_t(c_acos(a%zdata))
-        else
-            r = rpn_t(c_acos(a%zdata) * merge(1/to_rad,1.0d0,degrees_mode))
-        end if
+        r = rpn_t(c_acos(a%zdata) / trig_to_rad())
     end function acosine_fr
 
     module function atangent_fr(a) result(r)
         type(rpn_t), intent(in) :: a
         type(rpn_t) :: r
-        r = rpn_t(c_atan(a%zdata) * merge(1/to_rad,1.0d0,degrees_mode))
+        r = rpn_t(c_atan(a%zdata) / trig_to_rad())
     end function atangent_fr
 
     module function ahsine_fr(a) result(r)
@@ -627,6 +631,78 @@ contains
         type(rpn_t) :: r
         r = rpn_t(c_atanh(a%zdata))
     end function ahtangent_fr
+
+    module function secant_fr(a) result(r)
+        type(rpn_t), intent(in) :: a
+        type(rpn_t) :: r
+        r = rpn_t(c_sec(a%zdata * trig_to_rad()))
+    end function secant_fr
+
+    module function cosecant_fr(a) result(r)
+        type(rpn_t), intent(in) :: a
+        type(rpn_t) :: r
+        r = rpn_t(c_csc(a%zdata * trig_to_rad()))
+    end function cosecant_fr
+
+    module function cotangent_fr(a) result(r)
+        type(rpn_t), intent(in) :: a
+        type(rpn_t) :: r
+        r = rpn_t(c_cot(a%zdata * trig_to_rad()))
+    end function cotangent_fr
+
+    module function hsecant_fr(a) result(r)
+        type(rpn_t), intent(in) :: a
+        type(rpn_t) :: r
+        r = rpn_t(c_sech(a%zdata))
+    end function hsecant_fr
+
+    module function hcosecant_fr(a) result(r)
+        type(rpn_t), intent(in) :: a
+        type(rpn_t) :: r
+        r = rpn_t(c_csch(a%zdata))
+    end function hcosecant_fr
+
+    module function hcotangent_fr(a) result(r)
+        type(rpn_t), intent(in) :: a
+        type(rpn_t) :: r
+        r = rpn_t(c_coth(a%zdata))
+    end function hcotangent_fr
+
+    module function asecant_fr(a) result(r)
+        type(rpn_t), intent(in) :: a
+        type(rpn_t) :: r
+        r = rpn_t(c_asec(a%zdata) / trig_to_rad())
+    end function asecant_fr
+
+    module function acosecant_fr(a) result(r)
+        type(rpn_t), intent(in) :: a
+        type(rpn_t) :: r
+        r = rpn_t(c_acsc(a%zdata) / trig_to_rad())
+    end function acosecant_fr
+
+    module function acotangent_fr(a) result(r)
+        type(rpn_t), intent(in) :: a
+        type(rpn_t) :: r
+        r = rpn_t(c_acot(a%zdata) / trig_to_rad())
+    end function acotangent_fr
+
+    module function ahsecant_fr(a) result(r)
+        type(rpn_t), intent(in) :: a
+        type(rpn_t) :: r
+        r = rpn_t(c_asech(a%zdata))
+    end function ahsecant_fr
+
+    module function ahcosecant_fr(a) result(r)
+        type(rpn_t), intent(in) :: a
+        type(rpn_t) :: r
+        r = rpn_t(c_acsch(a%zdata))
+    end function ahcosecant_fr
+
+    module function ahcotangent_fr(a) result(r)
+        type(rpn_t), intent(in) :: a
+        type(rpn_t) :: r
+        r = rpn_t(c_acoth(a%zdata))
+    end function ahcotangent_fr
  
     module function exp_2_fr(a) result(r)
         type(rpn_t), intent(in) :: a
@@ -719,7 +795,6 @@ contains
             end if
             
         else
-            !wf => W_plus
             wf2 => W_plus2
             x0 = 0.0d0
         end if
@@ -927,11 +1002,29 @@ contains
         end if
     end function round
         
-    module subroutine init(lang)
-        character(5), intent(in), optional :: lang
-        if (present(lang)) decimal = lang
+    module subroutine init()
         call set_places(dec_places)
     end subroutine init
+
+    module subroutine set_decimal_comma(on)
+        logical, intent(in) :: on
+        decimal = merge('COMMA', 'POINT', on)
+    end subroutine set_decimal_comma
+
+    module function decimal_mode() result(r)
+        character(5) :: r
+        r = decimal
+    end function decimal_mode
+
+    module function decimal_mark() result(r)
+        character(1) :: r
+        r = merge(',', '.', decimal == 'COMMA')
+    end function decimal_mark
+
+    module function value_separator() result(r)
+        character(1) :: r
+        r = merge(';', ',', decimal == 'COMMA')
+    end function value_separator
 
     module subroutine set_places(n)
         integer, intent(in) :: n

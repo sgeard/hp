@@ -1,117 +1,99 @@
+#!/usr/bin/env wish
+
 # Tk front-end for the hp calculator exe, for desktop wish and AndroWish on
 # Android - drive the calculator without a terminal.
 #
-#   wish hp_tk.tcl            (desktop)
+#   wish hp_tk.tcl                    (desktop)
+#   wish hp_tk.tcl -- -comma -c       (desktop, with options for hp)
+#
+# Arguments are handed to hp unchanged, so any hp option works: -comma for
+# decimal-comma mode, -c for complex mode. Put them after '--': wish keeps
+# the options it recognises for itself, by abbreviation too ('-c' alone is
+# taken as -colormap). AndroWish has no command line; type 'comma' there.
 #
 # On Android (AndroWish) the calculator binary is shipped inside the APK as
 # lib/<abi>/libhp.so, which the installer extracts into the app's
 # nativeLibraryDir - the only location an app is permitted to exec from. That
 # directory is on LD_LIBRARY_PATH, so find_exe locates libhp.so there. On the
-# desktop nothing matches and it falls back to ./hp.
+# desktop nothing matches and it falls back to the hp next to this script.
 #
-# hp is launched as 'hp -v -np': verbose (dump the whole stack after every
+# hp is launched as 'hp -v -np [args]': verbose (dump the whole stack after every
 # command) with no prompt. Each dump is a run of newline-terminated register
 # lines 't:'/'s:'/'z:'/'y:'/'x:', top-to-bottom, always ending with 'x:'. The
-# GUI is therefore purely line-based: it accumulates register lines and, on the
-# 'x:' line, renders the stack pane and logs the result. The 'ss' command asks
-# hp to re-dump the stack and drives the Refresh button.
+# protocol is therefore purely line-based: register lines accumulate and the
+# 'x:' line completes a dump.
 #
-# Layout (portrait): the live Stack (top), a scrolling History transcript
-# (middle, expands), and a single-line entry with a Send button (bottom).
-
-package require Tk
+# Two namespaces, with a one-way dependency gui -> hp:
+#   hp   talks to the exe: starts it, sends commands, parses its output. It
+#        knows nothing about Tk; it reports what it reads by firing the
+#        callbacks it was given in hp::start (stack / message / exited).
+#   gui  owns every widget. It builds the window, turns user input into
+#        hp::send calls and renders the events hp fires.
+#
+# Layout (portrait): a scrolling History transcript (top, expands), the live
+# Stack (middle) and a single-line entry (bottom).
+#
+# Setting ::hp_tk_nogui before sourcing loads the namespaces without starting
+# the GUI (used by test_hp_tk.tcl).
 
 namespace eval hp {
-    variable exe    {./hp}      ;# path to the calculator (override for Android)
-    variable chan   {}          ;# pipe channel to the child
-    variable regbuf {}          ;# stack register lines seen since the last 'x:'
-    variable w                  ;# array of widget paths
-    variable stack_size 5       ;# The stack size of the compiler, fixed at compile time
+    variable exe        {./hp}  ;# fallback path to the calculator
+    variable script_dir [file dirname [file normalize [info script]]]
+    variable chan       {}      ;# pipe channel to the child
+    variable regbuf     {}      ;# stack register lines seen since the last 'x:'
+    variable callbacks  {}      ;# dict event -> command prefix
+    variable nregs      5       ;# hp's stack size, fixed at compile time
 
     # Locate the calculator executable. On AndroWish it is shipped as libhp.so
     # in the app's nativeLibraryDir, which Android places on LD_LIBRARY_PATH;
-    # on the desktop nothing matches and we keep ./hp.
+    # on the desktop use the hp beside this script, else the fallback.
     proc find_exe {} {
         variable exe
+        variable script_dir
         if {[info exists ::env(LD_LIBRARY_PATH)]} {
             foreach dir [split $::env(LD_LIBRARY_PATH) :] {
                 set cand [file join $dir libhp.so]
                 if {[file exists $cand]} { return $cand }
             }
         }
+        set cand [file join $script_dir hp]
+        if {[file exists $cand]} { return $cand }
         return $exe
     }
 
-    # --- output rendering -------------------------------------------------
-
-    proc to_history {text} {
-        variable w
-        $w(hist) configure -state normal
-        if {[string length $text] > 3 && ([string range "$text" end-2 end ] eq {???})} {
-            $w(hist) insert end "$text\n" unknown
-        } else {
-            $w(hist) insert end "$text\n"
-        }
-        $w(hist) see end
-        $w(hist) configure -state disabled
+    proc stack_size {} {
+        variable nregs
+        return $nregs
     }
 
-    proc set_stack {regs} {
-        variable w
-        variable stack_size
-        clear_stack
-        $w(stack) configure -state normal
-        # The stack should always display from the bottom up
-        set nlines [expr {$stack_size - [llength $regs]}]
-        $w(stack) insert end [string repeat "\n" $nlines]
-        $w(stack) insert end [join $regs "\n"]
-        $w(stack) configure -state disabled
-    }
-
-    proc clear_stack {} {
-        variable w
-        $w(stack) configure -state normal
-        $w(stack) delete 1.0 end
-        $w(stack) configure -state disabled
-    }
-
-    # --- child I/O --------------------------------------------------------
-
-    proc on_readable {} {
+    # Start the exe. cbs is a dict of command prefixes, invoked as
+    #   stack   {regs}        a complete dump, register lines top-to-bottom
+    #   message {text kind}   any other line; kind is error (hp's
+    #                         '<cmd> ???' form) or info
+    #   exited  {}            the exe has gone (quit or died)
+    # exe_args are extra options for the exe (e.g. -comma), after its own.
+    # Returns {} on success, else the error message.
+    proc start {cbs {exe_args {}}} {
         variable chan
-        variable regbuf
-        while {[gets $chan line] >= 0} {
-            set line [string trimright $line "\r"]
-            if {[regexp {^[a-z]: } $line]} {
-                lappend regbuf $line
-                if {[string match {x:*} $line]} {
-                    set_stack $regbuf
-                    to_history "  → [string trim [string range $line 2 end]]"
-                    set regbuf {}
-                }
-            } elseif {$line ne {}} {
-                to_history $line    ;# errors / anything not stack-shaped
-                set regbuf {}
-            }
+        variable callbacks $cbs
+        variable regbuf {}
+        set exe [find_exe]
+        if {[catch {open "|[list $exe -v -np {*}$exe_args]" r+} err]} {
+            set chan {}
+            return "failed to start $exe: $err"
         }
-        if {[eof $chan]} {
-            on_eof
-        }
+        set chan $err
+        fconfigure $chan -blocking 0 -buffering line
+        fileevent $chan readable hp::on_readable
+        return {}
     }
 
-    proc on_eof {} {
-        variable chan
-        catch {close $chan}
-        set chan {}
-        # hp has exited - the user quit it (q / quit / =) or it died. There is
-        # nothing left to drive, so close the GUI too rather than leave a dead
-        # window: on a phone it is fullscreen with no decorations, so a stranded
-        # window can't be dismissed. (The window's close button routes through
-        # hp::quit, which sends q and reaches here the same way.)
-        exit
+    proc fire {event args} {
+        variable callbacks
+        if {[dict exists $callbacks $event]} {
+            {*}[dict get $callbacks $event] {*}$args
+        }
     }
-
-    # --- input ------------------------------------------------------------
 
     proc send {cmd} {
         variable chan
@@ -120,44 +102,97 @@ namespace eval hp {
         flush $chan
     }
 
-    proc submit {} {
-        variable w
-        set cmd [string trim [$w(entry) get]]
-        $w(entry) delete 0 end
-        if {$cmd eq {}} return
-        to_history ":: $cmd"
-        clear_stack ; # Needed here for the clear commands
-        send $cmd
-    }
-
     proc quit {} {
         send q
-        after 200 exit
     }
 
-    # --- startup ----------------------------------------------------------
+    # --- output parsing ---------------------------------------------------
 
-    proc build_ui {} {
+    proc on_readable {} {
+        variable chan
+        while {[gets $chan line] >= 0} {
+            parse_line $line
+        }
+        if {[eof $chan]} {
+            on_eof
+        }
+    }
+
+    proc parse_line {line} {
+        variable regbuf
+        set line [string trimright $line "\r"]
+        if {[regexp {^[a-z]: } $line]} {
+            lappend regbuf $line
+            if {[string match {x:*} $line]} {
+                set regs $regbuf
+                set regbuf {}
+                fire stack $regs
+            }
+        } elseif {$line ne {}} {
+            set regbuf {}
+            # hp flags errors as '<cmd> ???', optionally followed by a reason
+            # ('+ ??? needs 2 operands').
+            set kind [expr {[regexp {^\S+ \?\?\?( |$)} $line] ? {error} : {info}}]
+            fire message $line $kind
+        }
+    }
+
+    proc on_eof {} {
+        variable chan
+        catch {close $chan}
+        set chan {}
+        fire exited
+    }
+}
+
+namespace eval gui {
+    variable w      ;# array of widget paths
+
+    proc run {} {
+        variable w
+        package require Tk
+        build
+        set err [hp::start [dict create \
+            stack   gui::on_stack \
+            message gui::on_message \
+            exited  gui::on_exited] $::argv]
+        if {$err ne {}} {
+            to_history "-- $err --" error
+            $w(entry) configure -state disabled
+            return
+        }
+
+        # Put the cursor in the entry at startup. Force it (there is no window
+        # manager to assign focus under overrideredirect) and re-assert once the
+        # pop-up has finished mapping/rescaling, since an immediate focus can be
+        # dropped as Android settles the surface. (The soft keyboard is left to
+        # appear on the first tap - focus alone does not raise it on AndroWish,
+        # and auto-raising it gained nothing since a tap is needed to type.)
+        focus -force $w(entry)
+        after 400 [list catch [list focus -force $w(entry)]]
+    }
+
+    proc build {} {
         variable w
         wm title . {hp calculator}
 
-        # Stack pane (bottom, above the entry): at most five register lines,
-        # no scrolling.
+        # Stack pane (bottom, above the entry): one line per register, no
+        # scrolling.
         set sf [ttk::labelframe .stackf -text Stack -padding 2]
-        set s_tw [text $sf.t -width 24 -height 5 -font TkFixedFont -wrap none \
-            -state disabled]
+        set s_tw [text $sf.t -width 24 -height [hp::stack_size] \
+            -font TkFixedFont -wrap none -state disabled]
         grid $s_tw -sticky nsew
         grid columnconfigure $sf 0 -weight 1
         grid rowconfigure $sf 0 -weight 1
 
-        # History pane (middle): scrolling transcript.
+        # History pane (top): scrolling transcript.
         set hf [ttk::labelframe .histf -text History -padding 2]
         set h_tw [text $hf.t -width 24 -height 12 -font TkFixedFont -wrap none \
             -state disabled]
-        set h_sb [ttk::scrollbar $hf.sb -orient vertical -command "$h_tw yview"]
-        $h_tw configure -yscrollcommand "$h_sb set"
-        $h_tw tag configure unknown -foreground red
-        grid $h_tw  -row 0 -column 0 -sticky nsew
+        set h_sb [ttk::scrollbar $hf.sb -orient vertical -command [list $h_tw yview]]
+        $h_tw configure -yscrollcommand [list $h_sb set]
+        $h_tw tag configure error -foreground red
+        grid $h_tw -row 0 -column 0 -sticky nsew
         grid $h_sb -row 0 -column 1 -sticky ns
         grid columnconfigure $hf 0 -weight 1
         grid rowconfigure $hf 0 -weight 1
@@ -168,8 +203,6 @@ namespace eval hp {
         set cf   [ttk::frame .cmd]
         set cf_e [entry $cf.entry -background {#ccffcc} -relief sunken \
             -borderwidth 1]
-        set cf_sb [ttk::button $cf.send -text Send -command hp::submit]
-        #pack $cf_sb -side right -padx 2 -pady 2
         pack $cf_e -side left -fill x -expand 1
 
         # Portrait: History (scrollback) over Stack over command entry. The
@@ -192,9 +225,9 @@ namespace eval hp {
         pack $sf -side bottom -fill x              -padx 8 -pady 2
         pack $hf -side top -fill both -expand 1    -padx 8 -pady {4 2}
 
-        bind $cf_e <Return> hp::submit
-        wm protocol . WM_DELETE_WINDOW hp::quit
-        array set w [list hist $h_tw stack $s_tw entry $cf_e send $cf_sb]
+        bind $cf_e <Return> gui::submit
+        wm protocol . WM_DELETE_WINDOW gui::quit
+        array set w [list hist $h_tw stack $s_tw entry $cf_e]
 
         # On AndroWish the SDL surface fills the whole Android window (the device
         # screen in fullscreen, or the freeform/pop-up window in multi-window
@@ -202,20 +235,20 @@ namespace eval hp {
         # leaving the rest of the surface black. Drop the SDLtk window decorations
         # (otherwise their borders/title bar are clipped against the surface,
         # taking the close button and bottom row off the edges) and pin '.' to the
-        # real drawable so the gridded content (row/column weight 1) fills it.
-        # The borg command exists only under AndroWish, so the desktop build is
-        # left untouched.
+        # real drawable so the content fills it. The borg command exists only
+        # under AndroWish; the desktop just gets a fixed starting size.
         if {[llength [info commands borg]]} {
             wm overrideredirect . 1
-            bind . <Configure> {if {{%W} eq {.}} {hp::fit_root}}
-            # Defeat the freeform/surface settling race: for a second or two after
-            # the window first appears Android can resize the SDL surface (or
-            # re-lay-out the window) back towards the display size, sometimes
-            # WITHOUT a <Configure> on '.' to re-trigger us, leaving it stuck too
-            # big so Stack/entry fall outside the pop-up. sdltk size is stable
-            # throughout, so just re-apply a few times over the first ~5s; the
-            # <Configure> binding handles any later user resize/rotation.
-            foreach ms {0 200 500 1000 2000 3500 5000} { after $ms hp::fit_root }
+            bind . <Configure> {if {{%W} eq {.}} {gui::fit_root}}
+            # Android can resize the SDL surface WITHOUT a <Configure> on '.' -
+            # while the window settles after launch, and (One UI 8) whenever the
+            # pop-up is resized or the app leaves fullscreen - leaving '.' stuck
+            # at its old, larger size so the Stack and entry fall outside the
+            # window. sdltk size is the only reliable source, so keep watching
+            # it; fit_root is a no-op while the size matches.
+            poll_root
+        } else {
+            wm geometry . 600x480
         }
     }
 
@@ -232,31 +265,79 @@ namespace eval hp {
         }
     }
 
-    proc run {} {
-        variable chan
-        variable w
-        build_ui
-        set exe [find_exe]
-        if {[catch {open "|[list $exe] -v -np" r+} chan]} {
-            to_history "-- failed to start $exe --"
-            to_history $chan
-            set chan {}
-            $w(entry) configure -state disabled
-            $w(send)  configure -state disabled
-            return
-        }
-        fconfigure $chan -blocking 0 -buffering line
-        fileevent $chan readable hp::on_readable
+    # Keep '.' fitted for the life of the app (AndroWish only).
+    proc poll_root {} {
+        fit_root
+        after 500 gui::poll_root
+    }
 
-        # Put the cursor in the entry at startup. Force it (there is no window
-        # manager to assign focus under overrideredirect) and re-assert once the
-        # pop-up has finished mapping/rescaling, since an immediate focus can be
-        # dropped as Android settles the surface. (The soft keyboard is left to
-        # appear on the first tap - focus alone does not raise it on AndroWish,
-        # and auto-raising it gained nothing since a tap is needed to type.)
-        focus -force $w(entry)
-        after 400 [list catch [list focus -force $w(entry)]]
+    # --- rendering --------------------------------------------------------
+
+    proc to_history {text {tag {}}} {
+        variable w
+        $w(hist) configure -state normal
+        $w(hist) insert end "$text\n" $tag
+        $w(hist) see end
+        $w(hist) configure -state disabled
+    }
+
+    # The stack displays from the bottom up: pad short dumps at the top.
+    proc set_stack {regs} {
+        variable w
+        clear_stack
+        set pad [expr {[hp::stack_size] - [llength $regs]}]
+        $w(stack) configure -state normal
+        $w(stack) insert end [string repeat "\n" $pad]
+        $w(stack) insert end [join $regs "\n"]
+        $w(stack) configure -state disabled
+    }
+
+    proc clear_stack {} {
+        variable w
+        $w(stack) configure -state normal
+        $w(stack) delete 1.0 end
+        $w(stack) configure -state disabled
+    }
+
+    # --- hp events --------------------------------------------------------
+
+    proc on_stack {regs} {
+        set_stack $regs
+        to_history "  → [string trim [string range [lindex $regs end] 2 end]]"
+    }
+
+    proc on_message {text kind} {
+        to_history $text [expr {$kind eq {error} ? {error} : {}}]
+    }
+
+    # hp has exited - the user quit it (q / quit / =) or it died. There is
+    # nothing left to drive, so close the GUI too rather than leave a dead
+    # window: on a phone it is fullscreen with no decorations, so a stranded
+    # window can't be dismissed.
+    proc on_exited {} {
+        exit
+    }
+
+    # --- user input -------------------------------------------------------
+
+    proc submit {} {
+        variable w
+        set cmd [string trim [$w(entry) get]]
+        $w(entry) delete 0 end
+        if {$cmd eq {}} return
+        to_history ":: $cmd"
+        clear_stack ;# the clear commands produce no dump to repaint it
+        hp::send $cmd
+    }
+
+    # Window close: ask hp to quit (its exit reaches on_exited), with a
+    # fallback in case it doesn't.
+    proc quit {} {
+        hp::quit
+        after 200 exit
     }
 }
 
-hp::run
+if {![info exists ::hp_tk_nogui]} {
+    gui::run
+}

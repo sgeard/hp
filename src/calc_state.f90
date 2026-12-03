@@ -47,9 +47,10 @@ module calc_state
     ! Display / diagnostic modes
     logical              :: veMode = .false.
     integer              :: verbosity = 0
+    logical              :: interactive = .false.  !! gates unit-conversion confirmations
 
     ! ---- public API: the only surface the driver sees -----------------------
-    public :: state_init        !! Populate constants, stack legend, default modes, locale
+    public :: state_init        !! Populate constants, stack legend, default modes
     public :: apply_command     !! Dispatch one command token (matches llist command_fun)
     public :: help              !! Print the help text
     public :: show_stack        !! Print the stack honouring verbose mode
@@ -58,7 +59,9 @@ module calc_state
     public :: set_verbosity     !! CLI -d
     public :: set_verbose_mode  !! CLI -v
     public :: set_complex_mode  !! CLI -c
+    public :: set_comma_mode    !! CLI -comma
     public :: is_verbose        !! True when token tracing is on
+    public :: set_interactive   !! Driver: now reading interactive lines
 
     interface
         module subroutine state_init()
@@ -93,9 +96,17 @@ module calc_state
             logical, intent(in) :: on
         end subroutine set_complex_mode
 
+        module subroutine set_comma_mode(on)
+            logical, intent(in) :: on
+        end subroutine set_comma_mode
+
         module function is_verbose() result(r)
             logical :: r
         end function is_verbose
+
+        module subroutine set_interactive(on)
+            logical, intent(in) :: on
+        end subroutine set_interactive
     end interface
 
 end module calc_state
