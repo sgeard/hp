@@ -35,9 +35,11 @@ make check            # unit tests and the functional tests
 make tktest           # tests for the Tk front-end's exe handling
 ```
 
-There is no Windows makefile. The sources do cross-compile for 64-bit Windows
-with MinGW-w64 *gfortran* 15 and the result runs under wine, but that is not
-part of the test suite.
+For Windows, `make windows` cross-compiles a standalone 64-bit `hp.exe` on
+Linux with MinGW-w64 *gfortran* (tested with 15.2), and `make wintest` runs
+the unit and functional tests against it under wine in a podman container.
+It has not yet been tried on a real Windows machine. In a Windows console,
+`°C` displays correctly only after `chcp 65001`; `degF` can be typed for `°F`.
 
 `hp_tk.tcl` is a small Tk front-end (`wish hp_tk.tcl`, or
 `wish hp_tk.tcl -- -comma` to pass options to hp).
