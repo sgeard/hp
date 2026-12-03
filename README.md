@@ -7,13 +7,40 @@ to distinguish tokens.
 
 ## Building
 
-This code does not build with the default compiler on most systems; it is only known to build
-with *ifort* from Intel's OneAPI or _nagfor_ from NAG (thanks to https://github.com/nncarlson).
+The code is modern Fortran (submodules, parameterised derived types where the
+compiler supports them) and needs a recent compiler. It is built and tested
+with:
 
-The Intel compiler if freely available (you'll need both *basic* and *hpc* to get the Fortran compiler):
-https://www.intel.com/content/www/us/en/developer/tools/oneapi/overview.html 
+| Compiler | Version tested | Notes |
+|---|---|---|
+| Intel *ifx* | 2026.1 | the reference build |
+| *gfortran* | 16.1 | |
+| LLVM *flang* | 23 | also flang 21 on Android (Termux, aarch64) |
 
-Makefiles are provided that will build this application on Windows or Linux using either *nmake* or *make* respectively.
+*nagfor* was reported to build an earlier version (thanks to
+https://github.com/nncarlson); it has not been tested since.
+
+It depends on the forward-mode automatic-differentiation library
+[autodiff](https://github.com/sgeard/autodiff). Both builds expect it checked
+out as `autodiff-git` two directories above this one (`../../autodiff-git`);
+for *make* that can be changed with `ADIFF_DIR=<path>`.
+
+With GNU make (4.3 or later) and `tclsh`, which generates the compiler options
+and runs the tests:
+
+```bash
+make                  # ifx
+make F=gfortran       # or F=flang
+make check            # unit tests and the functional tests
+make tktest           # tests for the Tk front-end's exe handling
+```
+
+There is no Windows makefile. The sources do cross-compile for 64-bit Windows
+with MinGW-w64 *gfortran* 15 and the result runs under wine, but that is not
+part of the test suite.
+
+`hp_tk.tcl` is a small Tk front-end (`wish hp_tk.tcl`, or
+`wish hp_tk.tcl -- -comma` to pass options to hp).
 
 ## Basic help
 
