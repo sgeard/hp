@@ -21,11 +21,19 @@ module rpn_stack
 #   define STACK_SIZE_TYPE stack_t(*)
 #endif
 
-    ! Type for the data that's going on to the stack
+    ! Type for the data that's going on to the stack: one number, or (when
+    ! mat is allocated) one matrix. A matrix has no polar form and zdata is
+    ! then not used.
     type rpn_t
         complex(real64), private :: zdata   = 0
         logical, private         :: is_cart = .true.
+        complex(real64), allocatable, private :: mat(:,:)
     contains
+        procedure :: is_matrix                 => is_matrix_rpns   !! holds a matrix, not a number
+        procedure :: set_matrix                => set_matrix_rpns  !! make it this matrix
+        procedure :: get_matrix                => get_matrix_rpns  !! the matrix (0 by 0 if a number)
+        procedure :: rows                      => rows_rpns        !! its rows (0 if a number)
+        procedure :: cols                      => cols_rpns        !! its columns (0 if a number)
         procedure, private :: write_rpns
         generic, public    :: write(formatted) => write_rpns
         procedure :: get_value                 => get_value_rpns
@@ -144,6 +152,26 @@ module rpn_stack
             integer, intent(out)        :: iostat
             character(*), intent(inout) :: iomsg
         end subroutine write_rpns
+        pure module function is_matrix_rpns(this) result(r)
+            class(rpn_t), intent(in) :: this
+            logical :: r
+        end function is_matrix_rpns
+        pure module subroutine set_matrix_rpns(this, a)
+            class(rpn_t), intent(inout) :: this
+            complex(real64), intent(in) :: a(:,:)
+        end subroutine set_matrix_rpns
+        pure module function get_matrix_rpns(this) result(a)
+            class(rpn_t), intent(in) :: this
+            complex(real64), allocatable :: a(:,:)
+        end function get_matrix_rpns
+        pure module function rows_rpns(this) result(n)
+            class(rpn_t), intent(in) :: this
+            integer :: n
+        end function rows_rpns
+        pure module function cols_rpns(this) result(n)
+            class(rpn_t), intent(in) :: this
+            integer :: n
+        end function cols_rpns
         module function is_integer_rpns(this) result(r)
             class(rpn_t), intent(in) :: this
             logical :: r
@@ -218,6 +246,7 @@ module rpn_stack
     integer, private         :: current_root = 0
     
     character(9), private :: f_large
+    character(12), private :: f_large3   ! f_large with a 3-digit exponent
     character(9), private :: f_small
     integer               :: dec_places = 6
     logical               :: degrees_mode = .true.

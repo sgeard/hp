@@ -1,9 +1,14 @@
 # hp
 ## Command-line calculator
 
-This is an *rpn* calclulator with a maximum stack size of 5. It has full support for real and complex numbers
-and will calculate summary statistics for a set of reals of real pairs. Spaces are important since they are used
+This is an *rpn* calculator with a maximum stack size of 5. It has full support for real and complex numbers
+and will calculate summary statistics for a set of reals or real pairs. Spaces are important since they are used
 to distinguish tokens.
+
+It also has matrices (arithmetic, determinant, inverse, singular values, rank and null space, eigenvalues,
+and functions of a matrix such as `exp`, `ln`, `sqrt` and the trigonometric functions), keystroke programs
+with labels, tests and loops, and `solve` and `integ` over a program. The full manual is
+[MANUAL.md](MANUAL.md); inside hp, `?topic` shows the manual's section on a topic.
 
 ## Building
 
@@ -26,14 +31,19 @@ out as `autodiff-git` two directories above this one (`../../autodiff-git`);
 for *make* that can be changed with `ADIFF_DIR=<path>`.
 
 With GNU make (4.3 or later) and `tclsh`, which generates the compiler options
-and runs the tests:
+and the module dependencies (`tf_bld.tcl` writes `depends.mk`) and runs the
+tests:
 
 ```bash
 make                  # ifx
 make F=gfortran       # or F=flang
-make check            # unit tests and the functional tests
-make tktest           # tests for the Tk front-end's exe handling
+make check            # unit tests, the functional tests and every example in MANUAL.md
+make tktest           # tests for the Tk front-end and the manual viewer
 ```
+
+The modules are in `src/`, the program in `app/` and the test programs in
+`test/`. `src/` also holds `clib` and `linalg` (singular values, eigenvalues,
+the matrix exponential), which hp shares with other projects.
 
 For Windows, `make windows` cross-compiles a standalone 64-bit `hp.exe` on
 Linux with MinGW-w64 *gfortran* (tested with 15.2), and `make wintest` runs
@@ -41,62 +51,24 @@ the unit and functional tests against it under wine in a podman container.
 It has not yet been tried on a real Windows machine. In a Windows console,
 `°C` displays correctly only after `chcp 65001`; `degF` can be typed for `°F`.
 
-`hp_tk.tcl` is a small Tk front-end (`wish hp_tk.tcl`, or
-`wish hp_tk.tcl -- -comma` to pass options to hp).
+`hp_tk.tcl` is a Tk front-end with History, Stack and Program panes and a
+manual viewer (`wish hp_tk.tcl`, or `wish hp_tk.tcl -- -comma` to pass
+options to hp).
 
-## Basic help
+## Help and examples
+
+`hp -h` lists the options and every command; [MANUAL.md](MANUAL.md) explains
+them, and `?topic` inside hp shows one section of it (`?solve`, `?ev`).
 
 ```
-hp -h
-
-Command Calculator
-==================
-
-Introduction
-------------
-
-This is a command-line calculator. It supports both real and complex modes, as well
-as degrees/radians selection and precision control. It can be run interactively or as an
-expression parser.
-
--------------------------------------------------------------------------------
-
-Command line options
-       -c : start in complex mode
-       -v : start in verbose mode (the stack is shown after every action)
-      -np : do not display a prompt
-   -comma : start in decimal-comma mode
-       -d : display actions, useful for debugging
-
--------------------------------------------------------------------------------
-
-Operators : + - * / ^ ^/x ^x ^2 ^/2 ^3 ^/3 ^*2 ^*10 || ! %
-Constants : pi e g G c two_pi pi_over_2
-Functions : sin cos tan asin acos atan sinh cosh tanh log2 log lg len sq sqrt cb cbrt
-            sec csc cot asec acsc acot sech csch coth asech acsch acoth
-            (cosec acosec cosech acosech are aliases for the csc forms)
-            alog2 alog alog10 gamma ncr npr rem int nint
-            W (LambertW function) if -1/e < x < 0 W0 is placed in the x and W-1 in y
- Controls : fix[0-9] clx cl cla ss
-    Modes : real complex verbose terse degrees radians point comma
-            (complex mode trig always uses radians)
-            (comma mode: 2,5  (1,5;2)  { 1,5;2 3;4 } and the same on output)
- Memories : n=0...9  st<n> sw<n> rc<n> cl<n> m<n>+ m<n>- m<n>* m<n>/ msh
-  Complex : ri _ || to_pol to_cart
-  Actions : 1/ -- R r ? > < split drop
-    Units : in " ft ' yd mi oz lb st floz pt gal acre degF °F
-            imperial -> m kg L ha °C, e.g. 5'11" 7st5lb 98.6°F or 72 in
-    Stats : { x1 x2 ... } { x1,y1 x2,y2 ... }
-            n ux sx mx lqx uqx uy sy my lqy uqy a b cov corr
-    Quits : = q
-
--------------------------------------------------------------------------------
-
-Examples
---------
-    hp "fix2 18 2 - 8 2 / * ="                    -> 64.00
-    hp "2 -- complex sqrt ="                      -> (0.000000,-1.414214)
-    hp -c "radians (1,pi_over_2)p ^ * degrees ="  -> (1.000000,180.000000) p
+hp "fix2 18 2 - 8 2 / * ="                              -> 64.00
+hp "2 -- complex sqrt ="                                -> (0.000000,-1.414214)
+hp -c "radians (1,pi_over_2)p ^ * degrees ="            -> (1.000000,180.000000) p
+hp "prgm lbl f sq 2 - rtn prgm 1 2 solve f ="           -> 1.414214
+hp "radians prgm lbl f sin rtn prgm 0 pi integ f ="     -> 2.000000
+hp "fix4 [[4 1][2 3]] ev ="                             -> [ [5.0000] [2.0000] ]
+hp "fix4 [[1 2][2 4]] null ="                           -> [ [0.8944] [-0.4472] ]
+hp "fix4 [[0 1][-1 0]] exp ="                           -> [ [0.5403 0.8415] [-0.8415 0.5403] ]
 ```
 
 ## Imperial units

@@ -9,6 +9,8 @@
 #
 #   decoded/lib/arm64-v8a/libhp.so   <- the aarch64 calculator binary
 #   decoded/assets/app/main.tcl      <- the Tk front-end (hp_tk.tcl)
+#   decoded/assets/app/hp_manual.tcl, mdview.tcl, dragscroll.tcl, MANUAL.md
+#                                 <- the manual, its viewer, drag-to-scroll
 #
 # Usage:
 #   ./build_hp_apk.sh [hp_exe] [main_tcl] [--install]
@@ -42,6 +44,11 @@ done
 echo "Refreshing inputs into $decoded ..."
 cp "$hp_exe"   "$decoded/lib/arm64-v8a/libhp.so"
 cp "$main_tcl" "$decoded/assets/app/main.tcl"
+# The manual: hp_tk.tcl sources dragscroll.tcl and hp_manual.tcl (which sources
+# mdview.tcl) and reads MANUAL.md from its own directory
+for f in hp_manual.tcl mdview.tcl dragscroll.tcl MANUAL.md; do
+    cp "$(dirname "$main_tcl")/$f" "$decoded/assets/app/"
+done
 
 echo "Building APK ..."
 rm -f "$here/hp-unsigned.apk" "$here/hp-aligned.apk" "$here/hp.apk"

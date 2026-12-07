@@ -7,6 +7,9 @@
 submodule (hp_maths) hp_maths_sm
     implicit none
 
+    ! Largest whole exponent c_pow raises by multiplication
+    real(real64), parameter :: max_int_power = 1024
+
 contains
 
     ! --- powers / roots ---
@@ -22,6 +25,17 @@ contains
         complex(real64)             :: w
         w = z ** (1.0d0/3)
     end function c_cbrt
+
+    pure module function c_pow(z, x) result(w)
+        complex(real64), intent(in) :: z
+        real(real64), intent(in)    :: x
+        complex(real64)             :: w
+        if (is_whole(x) .and. abs(x) <= max_int_power) then
+            w = z ** nint(x)
+        else
+            w = z ** x
+        end if
+    end function c_pow
 
     ! --- sign / parts ---
 
@@ -238,6 +252,16 @@ contains
         y = sign(abs(x)**(1.0d0/3), x)
     end function r_cbrt
 
+    pure module function r_root(x, n) result(y)
+        real(real64), intent(in) :: x, n
+        real(real64)             :: y
+        if (x < 0 .and. is_whole(n) .and. abs(mod(n, 2.0d0)) == 1) then
+            y = -(abs(x) ** (1.0d0/n))
+        else
+            y = x ** (1.0d0/n)
+        end if
+    end function r_root
+
     pure module function r_hypot(x, y) result(h)
         real(real64), intent(in) :: x, y
         real(real64)             :: h
@@ -305,6 +329,14 @@ contains
         real(real64)             :: a
         a = atan2(y, x)
     end function r_atan2
+
+    pure module function r_cov(x, y) result(c)
+        real(real64), intent(in) :: x(:), y(:)
+        real(real64)             :: c
+        associate (n => size(x))
+            c = sum((x - sum(x)/n) * (y - sum(y)/n)) / n
+        end associate
+    end function r_cov
 
     pure function is_whole(x) result(r)
         real(real64), intent(in) :: x

@@ -81,7 +81,11 @@ MOD_OPTS := -module-dir $(ODIR) -I$(ODIR)
 # flang's driver warns that -module-dir is unused for a pure link.  ifx/gfortran
 # don't warn on the equivalent; this driver flag silences it (a -Wno-... form is
 # rejected by flang's frontend, which errors on unknown diagnostic options).
-F_BASE   := -cpp -DNO_PDT -Qunused-arguments $(F_EXTRA_FL)
+# -ffp-contract=off: no fused multiply-add contraction, so results round as
+# written, as with gfortran and ifx.  flang contracts a*x + y wherever the
+# target has FMA: always on aarch64 (Termux), never on baseline x86-64.  With
+# it, hp's regression intercept 3 - (4/3)*2.25 is 1.7e-16 on the tablet, 0 here.
+F_BASE   := -cpp -DNO_PDT -Qunused-arguments -ffp-contract=off $(F_EXTRA_FL)
 # -fPIC always, as for gfortran and ifx: the objects then serve an executable
 # and a shared object alike.  Whether a shared object can actually be linked
 # depends on the flang runtime it pulls in: libflang_rt.runtime.a must have

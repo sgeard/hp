@@ -1,4 +1,4 @@
-.PHONY: all clean veryclean distclean utest ftest tktest check help windows wintest
+.PHONY: all clean veryclean distclean utest ftest doctest check depcheck help windows wintest
 .SUFFIXES:
 .DEFAULT_GOAL := all
 
@@ -6,7 +6,7 @@ F_EXTRA_GF  := --check=all -frealloc-lhs -Wno-unused-dummy-argument -Wno-unused-
 
 # --- Compiler selection: default ifx (release), validated ------------------
 F ?= ifx
-VALID_F := gfortran ifx lfortran flang
+VALID_F := gfortran ifx lfortran flang aof
 ifeq ($(filter $(F),$(VALID_F)),)
   $(error Unknown Fortran compiler 'F=$(F)' -- choose one of: $(VALID_F))
 endif
@@ -23,171 +23,154 @@ endif
 # gfortran/flang mishandle LEN-parameterised module variables (a module-scope
 # stack_t(5) yields a 0-sized component), so they use the fixed-size (non-PDT)
 # implementation; PDT stays the ifx/lfortran path. rpn_stack.f90 self-selects
-# this from the compiler's own predefined macro, so no -DNO_PDT is needed here
-# -- this also makes the fpm build correct for every compiler.
+# this from the compiler's own predefined macro, so no -DNO_PDT is needed here.
 
-all: $(OPTIONS_FNAME) hp$(EXT) utest_numerical$(EXT)
+all: $(OPTIONS_FNAME) hp$(EXT) utest_numerical$(EXT) utest_program$(EXT) utest_solve$(EXT) utest_matrix$(EXT)
 
-# External autodiff library (forward-mode AD)
+# The autodiff library (forward-mode AD) is a sibling checkout. clib (libc
+# wrappers) and linalg (the singular values behind sv, svd, rank, cond and
+# pinv, the eigenvalues behind ev and eig) are vendored into src/ and built
+# as hp's own modules.
 ADIFF_DIR := ../../autodiff-git
 
 ifndef WIN
-FCMD    := $(F)
-WIN_RES :=
+FCMD := $(F)
+
+# The sibling library is always asked whether it is up to date (a no-op
+# when it is). The empty recipe on the library files makes make re-check
+# their timestamps afterwards, so hp rebuilds only what a real change needs.
 ADIFF_LIB := avd
 
 idir    := $(ADIFF_DIR)/$(ODIR)
 AVD_LIB := $(idir)/lib$(ADIFF_LIB).a
 AVD_MOD := $(idir)/avd.mod
 
-# Build the autodiff library if needed
-$(AVD_LIB) $(AVD_MOD):
+.PHONY: avd_lib
+avd_lib:
 	$(MAKE) -C $(ADIFF_DIR) F=$(F) $(if $(debug),debug=1)
+$(AVD_LIB) $(AVD_MOD): avd_lib ;
 
 F_OPTS  := $(F_BASE) $(F_BUILD) $(MOD_OPTS) -I$(idir)
 LFLAGS  := $(F_LOPTS) -L$(idir) -l$(ADIFF_LIB)
+HP_LFLAGS := $(LFLAGS)
 
 else
 # --- Windows cross-build (MinGW-w64, 64-bit), the sub-make of `windows` ---
-# autodiff's Makefile knows no cross compiler, so its two sources are compiled
-# here into $(ODIR) beside hp's own objects, and stand in for libavd.a.
+# autodiff's Makefile knows no cross compiler, so its two sources are
+# compiled here into $(ODIR) beside hp's own objects; depends.mk orders the
+# rest as usual.
 # -static gives a self-contained .exe (no libgfortran DLLs). Under -static
 # libgfortran's runtime pulls a fortify symbol from libssp, which gfortran's
 # trailing runtime libraries come too late to resolve: -u forces it in.
 # rpn_stack.f90 picks the non-PDT stack from __GFORTRAN__, as natively.
 # hp.exe carries hp_utf8.manifest (UTF-8 code page): without it Windows
 # passes command-line arguments in the ANSI code page and 98.6°F is misread.
-FCMD    := x86_64-w64-mingw32-gfortran
-WIN_RC  := x86_64-w64-mingw32-windres
-ODIR    := obj_mingw64
-EXT     := .exe
-F_OPTS  := -cpp -Wall -O2 $(F_EXTRA_GF) -J$(ODIR) -I$(ODIR)
-AVD_LIB := $(ODIR)/avd.o $(ODIR)/avd_sm.o
-AVD_MOD := $(ODIR)/avd.mod
-WIN_RES := $(ODIR)/hp_utf8.res.o
-LFLAGS  := $(AVD_LIB) -static -Wl,-u,__strcpy_chk -lssp
+FCMD     := x86_64-w64-mingw32-gfortran
+WIN_RC   := x86_64-w64-mingw32-windres
+ODIR     := obj_mingw64
+EXT      := .exe
+# gfortran's preprocessor does not predefine _WIN32 for Fortran sources;
+# hp_sys_sm.f90 chooses the Windows calls by it.
+F_OPTS   := -cpp -D_WIN32 -Wall -O2 $(F_EXTRA_GF) -J$(ODIR) -I$(ODIR)
+# The autodiff objects stand in for its archive
+AVD_LIB  := $(ODIR)/avd.o $(ODIR)/avd_sm.o
+AVD_MOD  := $(ODIR)/avd.mod
+LFLAGS    := $(AVD_LIB) -static -Wl,-u,__strcpy_chk -lssp
+HP_LFLAGS := $(ODIR)/hp_utf8.res.o $(LFLAGS)
 
-$(ODIR)/avd.o $(AVD_MOD) &: $(ADIFF_DIR)/src/avd.f90 | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $(ODIR)/avd.o $<
-	@touch $(AVD_MOD)
-$(ODIR)/avd_sm.o: $(ADIFF_DIR)/src/avd_sm.f90 $(AVD_MOD) | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $@ $<
-$(WIN_RES): hp_utf8.rc hp_utf8.manifest | $(ODIR)
+$(ODIR)/hp_utf8.res.o: hp_utf8.rc hp_utf8.manifest | $(ODIR)
 	$(WIN_RC) $< -o $@
+hp$(EXT): $(ODIR)/hp_utf8.res.o
+$(ODIR)/avd.o: $(ADIFF_DIR)/src/avd.f90 | $(ODIR)
+	$(FCMD) -c $(F_OPTS) -o $@ $<
+$(ODIR)/avd_sm.o: $(ADIFF_DIR)/src/avd_sm.f90 $(ODIR)/avd.o
+	$(FCMD) -c $(F_OPTS) -o $@ $<
+$(AVD_MOD): $(ODIR)/avd.o ;
 endif
 
-# --- Sources (modules live in src/, the program in app/, tests in test/) ---
-HP_SRC = numerical.f90 numerical_sm.f90 hp_maths.f90 hp_maths_sm.f90 \
-         hp_units.f90 hp_units_sm.f90 \
-         linked_list.f90 linked_list_sm.f90 amap.f90 \
-         rpn_stack.f90 rpn_stack_sm.f90 \
-         calc_state.f90 calc_state_sm.f90 \
-         clib.f90
+# --- Module dependencies: depends.mk, written by tf_bld.tcl ---
+# Modules live in src/, the program in app/, the test programs in test/
+# (the fpm layout); tf_bld.tcl sits beside this makefile.
+TF_BLD     ?= tf_bld.tcl
+TF_ENTRIES := hp=app/main.f90 utest_numerical=test/utest_numerical.f90 utest_program=test/utest_program.f90 utest_solve=test/utest_solve.f90 utest_matrix=test/utest_matrix.f90
+TF_SRCS    := $(wildcard src/*.f90 app/*.f90 test/*.f90)
+# A source using the sibling's module depends on that module's .mod
+TF_EXT_avd  := $(AVD_MOD)
 
-depends.mk: fortran_deps.tcl $(addprefix src/,$(HP_SRC))
-	tclsh $< src $@ app/main.f90 test/utest_numerical.f90
+ifeq ($(filter clean veryclean distclean help depcheck,$(MAKECMDGOALS)),)
+include depends.mk
+endif
 
--include depends.mk
+# The Makefile names the sources; each TF_EXT_m hook declares a sibling's module
+TF_ARGS = $(TF_SRCS) $(addprefix -entry ,$(TF_ENTRIES)) \
+    $(addprefix -ext ,$(patsubst TF_EXT_%,%,$(filter TF_EXT_%,$(.VARIABLES))))
 
-# --- Compilation rules ---
-# Grouped targets (&:, requires Make 4.3+): each module source produces both
-# .o and .mod in one compilation. Downstream files depend on .mod (the interface),
-# not .o (the implementation), so changing a submodule doesn't cascade unnecessarily.
+# After the include: TF_SOURCES (every file the last scan read) comes from it
+depends.mk: $(TF_BLD) GNUmakefile $(TF_SRCS) $(TF_SOURCES)
+	tclsh $(TF_BLD) -o $@ $(TF_ARGS)
 
-$(ODIR)/numerical.o $(ODIR)/numerical.mod &: src/numerical.f90 $(AVD_MOD) | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $(ODIR)/numerical.o $<
-	@touch $(ODIR)/numerical.mod
+# The same scan with warnings as errors: a forgotten source or an
+# unimplemented separate procedure fails here, not at the link
+depcheck:
+	tclsh $(TF_BLD) -Werror -o depends.mk $(TF_ARGS)
 
-$(ODIR)/linked_list.o $(ODIR)/linked_list.mod &: src/linked_list.f90 | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $(ODIR)/linked_list.o $<
-	@touch $(ODIR)/linked_list.mod
-
-$(ODIR)/amap.o $(ODIR)/amap.mod &: src/amap.f90 | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $(ODIR)/amap.o $<
-	@touch $(ODIR)/amap.mod
-
-# Pure elementary-maths kernels (no autodiff dependency)
-$(ODIR)/hp_maths.o $(ODIR)/hp_maths.mod &: src/hp_maths.f90 | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $(ODIR)/hp_maths.o $<
-	@touch $(ODIR)/hp_maths.mod
-
-# Imperial -> metric units and the number grammar (pure, no dependencies)
-$(ODIR)/hp_units.o $(ODIR)/hp_units.mod &: src/hp_units.f90 | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $(ODIR)/hp_units.o $<
-	@touch $(ODIR)/hp_units.mod
-
-# libc wrappers (signal/_exit graceful-exit shim, iso_c_binding only)
-$(ODIR)/clib.o $(ODIR)/clib.mod &: src/clib.f90 | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $(ODIR)/clib.o $<
-	@touch $(ODIR)/clib.mod
-
-# Submodules depend on their parent's .mod (interface), not .o (implementation)
-$(ODIR)/numerical_sm.o: src/numerical_sm.f90 $(ODIR)/numerical.mod $(AVD_MOD) | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $@ $<
-
-$(ODIR)/hp_maths_sm.o: src/hp_maths_sm.f90 $(ODIR)/hp_maths.mod | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $@ $<
-
-$(ODIR)/hp_units_sm.o: src/hp_units_sm.f90 $(ODIR)/hp_units.mod | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $@ $<
-
-$(ODIR)/linked_list_sm.o: src/linked_list_sm.f90 $(ODIR)/linked_list.mod | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $@ $<
-
-$(ODIR)/rpn_stack.o $(ODIR)/rpn_stack.mod &: src/rpn_stack.f90 $(ODIR)/numerical.mod $(AVD_MOD) | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $(ODIR)/rpn_stack.o $<
-	@touch $(ODIR)/rpn_stack.mod
-
-$(ODIR)/rpn_stack_sm.o: src/rpn_stack_sm.f90 $(ODIR)/rpn_stack.mod $(ODIR)/numerical.mod $(ODIR)/hp_maths.mod $(AVD_MOD) | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $@ $<
-
-# Calculator state module + its implementation submodule
-$(ODIR)/calc_state.o $(ODIR)/calc_state.mod &: src/calc_state.f90 $(ODIR)/rpn_stack.mod $(ODIR)/amap.mod | $(ODIR)
-	$(FCMD) -c $(F_OPTS) -o $(ODIR)/calc_state.o $<
-	@touch $(ODIR)/calc_state.mod
-
-$(ODIR)/calc_state_sm.o: src/calc_state_sm.f90 $(ODIR)/calc_state.mod $(ODIR)/rpn_stack.mod $(ODIR)/hp_units.mod | $(ODIR)
+# --- Compilation: one pattern rule; depends.mk supplies the prerequisites ---
+$(ODIR)/%.o: %.f90 | $(ODIR)
 	$(FCMD) -c $(F_OPTS) -o $@ $<
 
 # --- Targets ---
 
-UTEST_OBJS := $(ODIR)/numerical.o $(ODIR)/numerical_sm.o $(ODIR)/hp_maths.o $(ODIR)/hp_maths_sm.o \
-              $(ODIR)/hp_units.o $(ODIR)/hp_units_sm.o
-
-HP_OBJS := $(addprefix $(ODIR)/,$(HP_SRC:.f90=.o))
-
-utest: utest_numerical$(EXT)
+utest: utest_numerical$(EXT) utest_program$(EXT) utest_solve$(EXT) utest_matrix$(EXT)
 	./utest_numerical$(EXT)
+	./utest_program$(EXT)
+	./utest_solve$(EXT)
+	./utest_matrix$(EXT)
 
-utest_numerical$(EXT): test/utest_numerical.f90 $(UTEST_OBJS) $(AVD_LIB) | $(ODIR)
-	$(FCMD) $(F_OPTS) -o $@ $< $(UTEST_OBJS) $(LFLAGS)
+utest_solve$(EXT): $(utest_solve_OBJS)
+	$(FCMD) $(F_OPTS) -o $@ $(utest_solve_OBJS) $(LFLAGS)
 
-hp$(EXT): app/main.f90 $(HP_OBJS) $(AVD_LIB) $(WIN_RES) | $(ODIR)
-	$(FCMD) $(F_OPTS) -o $@ $< $(HP_OBJS) $(WIN_RES) $(LFLAGS)
+utest_matrix$(EXT): $(utest_matrix_OBJS)
+	$(FCMD) $(F_OPTS) -o $@ $(utest_matrix_OBJS) $(LFLAGS)
+
+utest_program$(EXT): $(utest_program_OBJS) $(AVD_LIB)
+	$(FCMD) $(F_OPTS) -o $@ $(utest_program_OBJS) $(LFLAGS)
+
+utest_numerical$(EXT): $(utest_numerical_OBJS) $(AVD_LIB)
+	$(FCMD) $(F_OPTS) -o $@ $(utest_numerical_OBJS) $(LFLAGS)
+
+hp$(EXT): $(hp_OBJS) $(AVD_LIB)
+	$(FCMD) $(F_OPTS) -o $@ $(hp_OBJS) $(HP_LFLAGS)
 
 $(ODIR):
 	mkdir -p $@
 
-ftest: hp$(EXT)
-	@tclsh test_hp.tcl
+# FAILS=1: the functional suite reports only its failures and the totals
+FAILS_OPT := $(if $(FAILS),-fails)
 
-# Tests for the exe side of the Tk front-end (plain tclsh, no display needed)
+ftest: hp$(EXT)
+	@tclsh test_hp.tcl $(FAILS_OPT)
+
+# MANUAL.md: its structure, and every example in it run through hp
+doctest: hp$(EXT)
+	@tclsh test_manual.tcl
+
+check: depcheck utest ftest doctest
+
 tktest: hp$(EXT)
+	@tclsh test_mdview.tcl
 	@tclsh test_hp_tk.tcl
 
-check: utest ftest
-
 # --- Windows -----------------------------------------------------------------
-# `make windows` cross-compiles hp.exe and utest_numerical.exe (standalone,
-# 64-bit, MinGW-w64 gfortran) for copying to a Windows machine; `make wintest`
-# runs the unit tests and the functional suite against them under wine, in
-# one podman container that mounts this directory at its own path.
-# test_hp.tcl takes the command that runs hp, so it drives
-# `podman exec ... wine hp.exe` exactly as it drives ./hp natively.
+# `make windows` cross-compiles hp.exe and the unit tests (standalone,
+# 64-bit) for copying to a Windows machine; `make wintest` runs the unit
+# tests and the functional suite against them under wine, in one podman
+# container that mounts this directory at its own path. test_hp.tcl takes
+# the command that runs hp, so it drives `podman exec ... wine hp.exe`
+# exactly as it drives ./hp natively.
 #   WINE_PODMAN  the podman command, with any global options a host needs
 #   WINE_RUN     extra `podman run` options
 #   WINE_IMAGE   an image with wine on its PATH
-# Where rootless overlay storage does not work, for instance:
+# Where rootless overlay storage does not work (this host):
 #   make wintest WINE_PODMAN='podman --storage-driver vfs --root DIR' \
 #                WINE_RUN='--runtime crun'
 WINE_PODMAN ?= podman
@@ -197,8 +180,8 @@ WINE_CTR    := hp_wintest
 WINE_EXEC    = $(WINE_PODMAN) exec -i $(WINE_CTR) wine
 
 windows:
-	$(MAKE) WIN=1 hp.exe utest_numerical.exe
-	@echo "Built standalone Windows 64-bit hp.exe and utest_numerical.exe (run on Windows, or 'make wintest')"
+	$(MAKE) WIN=1 hp.exe utest_numerical.exe utest_program.exe utest_solve.exe utest_matrix.exe
+	@echo "Built standalone Windows 64-bit hp.exe, utest_numerical.exe, utest_program.exe, utest_solve.exe and utest_matrix.exe (run on Windows, or 'make wintest')"
 
 wintest: windows
 	@$(WINE_PODMAN) rm -f $(WINE_CTR) > /dev/null 2>&1; \
@@ -208,23 +191,27 @@ wintest: windows
 	trap '$(WINE_PODMAN) rm -f $(WINE_CTR) > /dev/null 2>&1' EXIT; \
 	rc=0; \
 	echo "==> utest_numerical.exe"; $(WINE_EXEC) utest_numerical.exe || rc=1; \
-	echo "==> test_hp.tcl"; tclsh test_hp.tcl $(WINE_EXEC) hp.exe || rc=1; \
+	echo "==> utest_program.exe"; $(WINE_EXEC) utest_program.exe || rc=1; \
+	echo "==> utest_solve.exe"; $(WINE_EXEC) utest_solve.exe || rc=1; \
+	echo "==> utest_matrix.exe"; $(WINE_EXEC) utest_matrix.exe || rc=1; \
+	echo "==> test_hp.tcl"; tclsh test_hp.tcl $(FAILS_OPT) $(WINE_EXEC) hp.exe || rc=1; \
+	echo "==> test_manual.tcl"; tclsh test_manual.tcl $(WINE_EXEC) hp.exe || rc=1; \
 	exit $$rc
 
 clean:
-	@rm -vf $(ODIR)/*.o $(ODIR)/*.mod $(ODIR)/*.smod *~ hp$(EXT) utest_numerical$(EXT) $(OPTIONS_FNAME)
+	@rm -vf $(ODIR)/*.o $(ODIR)/*.mod $(ODIR)/*.smod *~ hp$(EXT) utest_numerical$(EXT) utest_program$(EXT) utest_solve$(EXT) utest_matrix$(EXT) $(OPTIONS_FNAME)
 
 veryclean: clean
 	@rm -vfr $(ODIR)
 
 distclean:
-	@rm -vrf obj_* *~ *.mod *.smod foptions_*.mk depends.mk hp hp_d utest_numerical utest_numerical_d *.exe
+	@rm -vrf obj_* *~ *.mod *.smod foptions_*.mk depends.mk hp hp_d utest_numerical utest_numerical_d utest_program utest_solve utest_matrix *.exe
 
 help:
-	@echo "Targets : all, utest, ftest, tktest, check (utest ftest), clean, veryclean, distclean"
+	@echo "Targets : utest, ftest, doctest, check (depcheck utest ftest doctest), depcheck, tktest, hp$(EXT), clean, veryclean, distclean"
 	@echo "          windows (hp.exe, MinGW-w64), wintest (its tests under wine in podman)"
-	@echo "Options : F=gfortran|ifx|lfortran|flang (default ifx)  debug=1"
-	@echo "HP_SRC  = $(HP_SRC)"
-	@echo "HP_OBJS = $(HP_OBJS)"
+	@echo "Options : F=gfortran|ifx|lfortran|flang|aof (default ifx)  debug=1  FAILS=1 (ftest/wintest: failures only)"
+	@echo "TF_ENTRIES = $(TF_ENTRIES)"
 	@echo "ODIR    = $(ODIR)"
 	@echo "F_OPTS  = $(F_OPTS)"
+	@echo "ADIFF_DIR  = $(ADIFF_DIR)  - location of autodiff"

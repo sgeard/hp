@@ -65,6 +65,7 @@ program utest_numerical
     use numerical
     use hp_maths
     use hp_units
+    use rpn_stack, only: rpn_t
     use nr_test_funcs
     use AVD, T1=>avd_d1, T2=>avd_d2, avd_init=>init
 
@@ -88,6 +89,11 @@ program utest_numerical
         ! powers / roots
         call check_c('c_sqrt',      c_sqrt((-1.0d0,0.0d0)),     (0.0d0, 1.0d0))
         call check_c('c_cbrt',      c_cbrt((8.0d0,0.0d0)),      (2.0d0, 0.0d0))
+        ! a whole exponent multiplies, so (1,1)**2 is exactly (0,2)
+        call check_true('c_pow((1,1),2) exact', c_pow((1.0d0,1.0d0), 2.0d0) == (0.0d0,2.0d0))
+        call check_true('c_pow((1,1),3) exact', c_pow((1.0d0,1.0d0), 3.0d0) == (-2.0d0,2.0d0))
+        call check_c('c_pow(2,-3)',  c_pow((2.0d0,0.0d0), -3.0d0),  (0.125d0,0.0d0))
+        call check_c('c_pow(4,0.5)', c_pow((4.0d0,0.0d0), 0.5d0),   (2.0d0,0.0d0))
         ! sign / parts
         call check_c('c_conj',      c_conj((1.0d0,2.0d0)),      (1.0d0,-2.0d0))
         call check_c('c_negate',    c_negate((1.0d0,2.0d0)),    (-1.0d0,-2.0d0))
@@ -128,6 +134,13 @@ program utest_numerical
         ! real-only kernels
         call check_r('r_cbrt',       r_cbrt(27.0d0),        3.0d0)
         call check_r('r_cbrt(-8)',   r_cbrt(-8.0d0),       -2.0d0)
+        call check_r('r_root(-32,5)',r_root(-32.0d0,5.0d0), -2.0d0)
+        call check_r('r_root(16,4)', r_root(16.0d0,4.0d0),   2.0d0)
+        call check_r('r_root(27,3)', r_root(27.0d0,3.0d0),   3.0d0)
+        ! two-pass: values near 1e8 must not cancel (one-pass gave 0)
+        call check_r('r_cov var',    r_cov([1d8+1, 1d8+2, 1d8+3], [1d8+1, 1d8+2, 1d8+3]), 2.0d0/3)
+        call check_r('r_cov',        r_cov([1.0d0,3.0d0,5.0d0], [2.0d0,4.0d0,6.0d0]), 8.0d0/3)
+        call check_r('r_cov const',  r_cov([2.0d0,2.0d0], [1.0d0,5.0d0]), 0.0d0)
         call check_r('r_hypot',      r_hypot(3.0d0,4.0d0),  5.0d0)
         call check_r('r_gamma',      r_gamma(5.0d0),        24.0d0)
         call check_r('r_factorial',  r_factorial(5.0d0),    120.0d0)
@@ -235,6 +248,60 @@ program utest_numerical
                      (100.0d0,5.0d0))
         call check_c('convert_unit_c(xx)',  convert_unit_c('xx', (1.0d0,2.0d0)), &
                      (1.0d0,2.0d0))
+        ! targets: a one-off target after the quantity, or unit_targets_t
+        call check_qt('9.4"cm',     targets_none(), 23.876d0,   'cm')
+        call check_qt('9.4"→mm',    targets_none(), 238.76d0,   'mm')
+        call check_qt('5''11"cm',   targets_none(), 180.34d0,   'cm')
+        call check_qt('5''11"→m',   targets_none(), 1.8034d0,   'm')
+        call check_qt('26.2mikm',   targets_none(), 42.1648128d0, 'km')
+        call check_qt('1lbg',       targets_none(), 453.59237d0, 'g')
+        call check_qt('1ptmL',      targets_none(), 568.26125d0, 'mL')
+        call check_qt('1galml',     targets_none(), 4546.09d0,  'ml')
+        call check_qt('98.6°F°C',   targets_none(), 37.0d0,     '°C')
+        call check_qt('9.4"',       targets_of('mm'), 238.76d0, 'mm')
+        call check_qt('5''11"',     targets_of('cm'), 180.34d0, 'cm')
+        call check_qt('9.4"m',      targets_of('mm'), 0.23876d0, 'm')   ! one-off wins
+        call check_qt('7st5lb',     targets_of('mm'), 103*0.45359237d0, 'kg') ! other kinds keep theirs
+        call check_qt('1lb',        targets_of('g'),  453.59237d0, 'g')
+        call check_qt('1pt',        targets_of('mL'), 568.26125d0, 'mL')
+        call check_qt('-5ft6in',    targets_of('cm'), -167.64d0, 'cm')
+        call check_bad('9.4"kg',    Q_MIXED_UNITS,  'mixed units')
+        call check_bad('1lb°C',     Q_MIXED_UNITS,  'mixed units')
+        call check_bad('5ftcm6in',  Q_NOT_QUANTITY, '')             ! a target only at the end
+        call check_bad('5ft6incmm', Q_UNKNOWN_UNIT, 'unknown unit')
+        call check_bad('9.4"xx',    Q_NOT_QUANTITY, '')
+        call check_i('is_unit(incm)',   merge(1,0,is_unit('incm')),   1)
+        call check_i('is_unit(in→cm)',  merge(1,0,is_unit('in→cm')),  1)
+        call check_i('is_unit(inkg)',   merge(1,0,is_unit('inkg')),   1)  ! converts with a reason
+        call check_i('is_unit(cm)',     merge(1,0,is_unit('cm')),     0)
+        call check_i('is_unit(in→)',    merge(1,0,is_unit('in→')),    0)
+        call check_conv('incm',  72.0d0, '72incm')
+        call check_conv('in→km', 72.0d0, '72in→km')
+        call check_i('convert_unit(inkg)', convert_status('inkg'), Q_MIXED_UNITS)
+        call check_c('convert_unit_c(incm)', convert_unit_c('incm', (72.0d0,12.0d0)), &
+                     (182.88d0,30.48d0))
+        call check_c('convert_unit_c(inkg)', convert_unit_c('inkg', (1.0d0,2.0d0)), &
+                     (1.0d0,2.0d0))
+        block
+            type(unit_targets_t) :: t
+            type(quantity_t) :: q
+            logical :: ok
+            call check_s('targets default', t%names(), 'm kg L')
+            call t%set('km', ok)
+            call check_i('set km', merge(1,0,ok), 1)
+            call t%set('g', ok)
+            call t%set('l', ok)
+            call check_s('targets set', t%names(), 'km g l')
+            call t%set('xx', ok)
+            call check_i('set xx', merge(1,0,ok), 0)
+            call t%set('ft', ok)
+            call check_i('set ft (imperial)', merge(1,0,ok), 0)
+            call check_s('targets unchanged', t%names(), 'km g l')
+            q = convert_unit('in', 72.0d0, t)
+            call check_r('convert_unit(in) to km', q%value, 0.0018288d0)
+            call check_s('convert_unit(in) to km label', q%label(), 'km')
+        end block
+        call check_s('metric_names', metric_names(), 'mm cm m km g kg mL ml L l ha °C')
         ! decimal comma: the mark is passed in, the other mark is not a number
         call check_r('5,5ft (comma)',     value_of('5,5ft', ','),     1.6764d0)
         call check_r('98,6°F (comma)',    value_of('98,6°F', ','),    37.0d0)
@@ -291,6 +358,40 @@ program utest_numerical
         write(*,'(4x,a,i0,a,i0)') 'units - passed: ',kpass-p0,'  failed: ',kfail-f0
         if (kfail > f0) error stop 'hp_units test failed'
     end block units
+
+    ! A value of the stack that holds a matrix (rpn_t)
+    matrix_values: block
+        type(rpn_t) :: a, b, c(2)
+        complex(8), allocatable :: m(:,:)
+        integer :: p0, f0
+        p0 = kpass
+        f0 = kfail
+        write(*,'(a)') 'rpn_t matrix values: '
+        call check_true('a new value is a number', .not. a%is_matrix() .and. a%rows() == 0 .and. a%cols() == 0)
+        m = a%get_matrix()
+        call check_true('whose matrix is 0 by 0', size(m, 1) == 0 .and. size(m, 2) == 0)
+        call a%set_matrix(reshape([(1.0d0,0.0d0), (3.0d0,0.0d0), (2.0d0,0.0d0), (4.0d0,0.0d0), &
+                                   (5.0d0,0.0d0), (6.0d0,0.0d0)], [2, 3]))
+        call check_true('set_matrix makes it a matrix', a%is_matrix() .and. a%rows() == 2 .and. a%cols() == 3)
+        call check_true('which is not a real number', .not. a%is_real() .and. .not. a%is_positive_real())
+        call check_true('and has no polar form', a%is_cartesian())
+        b = a
+        m = b%get_matrix()
+        call check_true('assignment copies the matrix', b%is_matrix() .and. all(shape(m) == [2, 3]) .and. &
+                        m(2,1) == (3.0d0,0.0d0) .and. m(1,3) == (5.0d0,0.0d0))
+        call b%set_matrix(reshape([(9.0d0,0.0d0)], [1, 1]))
+        m = a%get_matrix()
+        call check_true('the copy is its own', m(1,1) == (1.0d0,0.0d0) .and. a%rows() == 2 .and. b%rows() == 1)
+        b = rpn_t()
+        call b%set_value((7.0d0,0.0d0))
+        call check_true('a number assigned over a matrix leaves a number', .not. b%is_matrix() .and. b%is_real())
+        c = a
+        call check_true('an array of values takes a matrix each', c(1)%is_matrix() .and. c(2)%cols() == 3)
+        c = rpn_t()
+        call check_true('and gives them up', .not. (c(1)%is_matrix() .or. c(2)%is_matrix()))
+        write(*,'(4x,a,i0,a,i0)') 'values - passed: ',kpass-p0,'  failed: ',kfail-f0
+        if (kfail > f0) error stop 'rpn_t matrix test failed'
+    end block matrix_values
 
     ! Newton-Raphson: 1 solution
     nsolns_1: block
@@ -491,6 +592,34 @@ contains
         call check_s('reason '//token, q%reason(), reason)
     end subroutine check_bad
 
+    ! A quantity with targets: its value and label
+    subroutine check_qt(token, to, expected, label)
+        character(*), intent(in) :: token, label
+        type(unit_targets_t), intent(in) :: to
+        real(8),      intent(in) :: expected
+        type(quantity_t) :: q
+        q = parse_quantity(token, '.', to)
+        if (q%ok()) then
+            call check_r(token, q%value, expected)
+            call check_s(token//' label', q%label(), label)
+        else
+            kfail = kfail + 1
+            write(*,'(4x,a,i0)') token//' - FAILED: status ',q%status
+        end if
+    end subroutine check_qt
+
+    function targets_none() result(t)
+        type(unit_targets_t) :: t
+    end function targets_none
+
+    ! Default targets but name
+    function targets_of(name) result(t)
+        character(*), intent(in) :: name
+        type(unit_targets_t) :: t
+        logical :: ok
+        call t%set(name, ok)
+    end function targets_of
+
     ! Command form against the literal form for the same value and unit
     subroutine check_conv(name, x, token)
         character(*), intent(in) :: name, token
@@ -564,6 +693,17 @@ contains
             write(*,'(4x,a)') name//' - FAILED: got "'//got//'" != "'//expected//'"'
         end if
     end subroutine check_s
+
+    subroutine check_true(name, ok)
+        character(*), intent(in) :: name
+        logical,      intent(in) :: ok
+        if (ok) then
+            kpass = kpass + 1
+        else
+            kfail = kfail + 1
+            write(*,'(4x,a)') name//' - FAILED'
+        end if
+    end subroutine check_true
 
     subroutine check_r(name, got, expected)
         character(*), intent(in) :: name

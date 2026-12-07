@@ -14,6 +14,9 @@ obj_*/
 /hp_d
 /utest_numerical
 /utest_numerical_d
+/utest_program
+/utest_solve
+/utest_matrix
 /test_amap
 *.exe
 

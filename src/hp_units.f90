@@ -1,8 +1,11 @@
 ! Imperial -> metric conversion for the HP calculator (pure, no state).
 !
-! A small fixed set of imperial units converts to one metric target per kind:
-! length -> m, mass -> kg, volume (UK imperial) -> L, area -> ha,
-! temperature -> °C. The stack holds bare numbers; no unit is tracked.
+! A small fixed set of imperial units converts to a metric target unit, one
+! per kind: length mm cm m km (default m), mass g kg (kg), volume (UK
+! imperial) mL L (L), area ha, temperature °C. A unit_targets_t holds the
+! choice; a target written after the imperial unit overrides it once
+! ("9.4"cm", "9.4"→cm", "72 incm"). The stack holds bare numbers; no unit
+! is tracked.
 !
 ! Two ways in, with identical results:
 !   parse_quantity  a token of number+unit pairs ("5'11"", "7st5lb", "98.6°F")
@@ -20,10 +23,10 @@ module hp_units
     implicit none
     private
 
-    public :: quantity_t
+    public :: quantity_t, unit_targets_t
     public :: Q_OK, Q_NOT_QUANTITY, Q_UNKNOWN_UNIT, Q_MIXED_UNITS, Q_REPEATED_UNIT
     public :: parse_quantity, is_unit, convert_unit, convert_unit_c, unit_names
-    public :: is_real_literal
+    public :: is_real_literal, metric_names
 
     !! Outcome of a parse or conversion
     integer, parameter :: Q_OK            = 0  !! value and label are valid
@@ -36,12 +39,21 @@ module hp_units
     type quantity_t
         integer               :: status = Q_NOT_QUANTITY
         real(real64)          :: value  = 0   !! metric value, valid when status == Q_OK
-        integer, private      :: ukind  = 0   !! index of the target unit (0 = none)
+        integer, private      :: ukind  = 0   !! kind of quantity (0 = none)
+        integer, private      :: target = 0   !! the metric unit value is in (0 = none)
     contains
         procedure :: ok     => ok_quantity
         procedure :: label  => label_quantity
         procedure :: reason => reason_quantity
     end type quantity_t
+
+    !! The metric unit each kind converts to. Default: m kg L ha °C
+    type unit_targets_t
+        integer, private :: pick(5) = 0   !! per kind; 0 = the default
+    contains
+        procedure :: set   => set_target
+        procedure :: names => target_names
+    end type unit_targets_t
 
     interface
         !! status == Q_OK
@@ -50,7 +62,7 @@ module hp_units
             logical :: r
         end function ok_quantity
 
-        !! Target-unit label: 'm', 'kg', 'L', 'ha', '°C'; '' unless OK
+        !! Target-unit label, e.g. 'mm', 'kg', 'L', 'ha', '°C'; '' unless OK
         pure module function label_quantity(this) result(r)
             class(quantity_t), intent(in) :: this
             character(len=:), allocatable :: r
@@ -62,11 +74,27 @@ module hp_units
             character(len=:), allocatable :: r
         end function reason_quantity
 
-        !! Literal form: [sign] number unit { number unit }.
-        !! mark is the decimal mark, '.' (default) or ','
-        pure module function parse_quantity(token, mark) result(q)
+        !! Make `name` (mm cm m km g kg mL ml L l ha °C) the target for its
+        !! kind; ok false (and nothing changed) for any other name
+        pure module subroutine set_target(this, name, ok)
+            class(unit_targets_t), intent(inout) :: this
+            character(*), intent(in) :: name
+            logical, intent(out) :: ok
+        end subroutine set_target
+
+        !! The length, mass and volume targets, e.g. 'mm kg L'
+        pure module function target_names(this) result(r)
+            class(unit_targets_t), intent(in) :: this
+            character(len=:), allocatable :: r
+        end function target_names
+
+        !! Literal form: [sign] number unit { number unit } [ [→] target ].
+        !! mark is the decimal mark, '.' (default) or ','; to the targets
+        !! (default m kg L ha °C)
+        pure module function parse_quantity(token, mark, to) result(q)
             character(*), intent(in) :: token
             character(1), intent(in), optional :: mark
+            type(unit_targets_t), intent(in), optional :: to
             type(quantity_t) :: q
         end function parse_quantity
 
@@ -81,23 +109,28 @@ module hp_units
             logical :: r
         end function is_real_literal
 
-        !! True when name is a unit name (or alias) in the table
+        !! True when name is a unit name (or alias) in the table, alone or
+        !! followed by a target: 'in', 'incm', 'in→cm'
         pure module function is_unit(name) result(r)
             character(*), intent(in) :: name
             logical :: r
         end function is_unit
 
-        !! Command form, real value: x in unit `name` -> metric quantity
-        pure module function convert_unit(name, x) result(q)
+        !! Command form, real value: x in unit `name` (as is_unit) -> metric
+        !! quantity in the target for its kind
+        pure module function convert_unit(name, x, to) result(q)
             character(*), intent(in) :: name
             real(real64), intent(in) :: x
+            type(unit_targets_t), intent(in), optional :: to
             type(quantity_t) :: q
         end function convert_unit
 
-        !! Command form, complex value (cartesian); z unchanged for an unknown name
-        pure module function convert_unit_c(name, z) result(w)
+        !! Command form, complex value (cartesian); z unchanged for an unknown
+        !! name or a target of the wrong kind
+        pure module function convert_unit_c(name, z, to) result(w)
             character(*), intent(in)    :: name
             complex(real64), intent(in) :: z
+            type(unit_targets_t), intent(in), optional :: to
             complex(real64) :: w
         end function convert_unit_c
 
@@ -105,6 +138,11 @@ module hp_units
         pure module function unit_names() result(r)
             character(len=:), allocatable :: r
         end function unit_names
+
+        !! Every metric target name, space separated (for help)
+        pure module function metric_names() result(r)
+            character(len=:), allocatable :: r
+        end function metric_names
     end interface
 
 end module hp_units

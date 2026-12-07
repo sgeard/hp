@@ -160,6 +160,7 @@ end submodule stack_sm
 ! Implementation code for rpn_t
 submodule (rpn_stack) rpn_sm
     use iso_fortran_env, only: output_unit
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_is_nan
     use hp_maths
     implicit none
 
@@ -183,7 +184,31 @@ contains
         character(*), intent(inout) :: iomsg
         complex(8) :: z
         character(len=:), allocatable :: str_re, str_im
+        integer :: i, j
         iostat = 0
+        if (allocated(se%mat)) then
+            ! On one line, as it would be typed: [ [1 2] [3 4] ]. Child
+            ! output does not end the record, so it is written in pieces.
+            write(unit,'(a)', iostat=iostat, iomsg=iomsg) '['
+            do i = 1, size(se%mat, 1)
+                do j = 1, size(se%mat, 2)
+                    z = se%mat(i,j)
+                    call to_string(z%re,str_re)
+                    if (complex_mode) then
+                        call to_string(z%im,str_im)
+                        str_re = '('//str_re//value_separator()//str_im//')'
+                    end if
+                    if (j == 1) then
+                        write(unit,'(a)', iostat=iostat, iomsg=iomsg) ' ['//str_re
+                    else
+                        write(unit,'(a)', iostat=iostat, iomsg=iomsg) ' '//str_re
+                    end if
+                end do
+                write(unit,'(a)', iostat=iostat, iomsg=iomsg) ']'
+            end do
+            write(unit,'(a)', iostat=iostat, iomsg=iomsg) ' ]'
+            return
+        end if
         z = se%zdata
         if (complex_mode) then
             call to_string(z%re,str_re)
@@ -212,20 +237,39 @@ contains
         mark = decimal_mark()
         v = merge(0.0d0, x, x == 0)
         s = ' '
-        if (f_small == 'i0') then
-            write(s,fmt='('//f_small//')') nint(v)
-        else
-            if (v == 0 .or. (abs(v) < 1.0d7 .and. abs(v) > 1.0d-7)) then
-                write(s(2:),fmt='('//f_small//')',decimal=decimal) v
+        ! Infinity and NaN as words: the runtime may write Inf or Infinity
+        ! (processor dependent - flang 21 writes Inf in a narrow field)
+        if (ieee_is_nan(v)) then
+            s = 'NaN'
+        else if (.not. ieee_is_finite(v)) then
+            s = merge('-Infinity', ' Infinity', v < 0)
+        ! Plain while the decimal places can show a significant digit;
+        ! fix0 rounds everything below 1e7 to a whole number
+        else if (v == 0 .or. (abs(v) < 1.0d7 .and. &
+                (dec_places == 0 .or. abs(v) >= 10.0d0**(-dec_places)))) then
+            if (dec_places == 0) then
+                write(s,fmt='(i0)') nint(v)
             else
-                write(s(2:),fmt='('//f_large//')',decimal=decimal) v
+                write(s(2:),fmt='('//f_small//')',decimal=decimal) v
             end if
-            ! f0.d drops the leading zero
-            if (s(2:3) == '-'//mark) then
-                s(1:3) = '-0'//mark
-            else if (s(2:2) == mark) then
-                s(1:2) = '0'//mark
+        else
+            write(s(2:),fmt='('//f_large//')',decimal=decimal) v
+            ! The default exponent field drops the E once |exponent| > 99
+            if (index(s,'E') == 0) then
+                write(s(2:),fmt='('//f_large3//')',decimal=decimal) v
             end if
+            ! en<w>.0 still writes the decimal mark: 100.E+18 -> 100E+18
+            if (dec_places == 0) then
+                associate (i => index(s, mark//'E'))
+                    if (i > 0) s = s(:i-1)//s(i+1:)
+                end associate
+            end if
+        end if
+        ! f0.d drops the leading zero
+        if (s(2:3) == '-'//mark) then
+            s(1:3) = '-0'//mark
+        else if (s(2:2) == mark) then
+            s(1:2) = '0'//mark
         end if
         str = trim(adjustl(s))
     end subroutine to_string
@@ -247,13 +291,51 @@ contains
     module function is_real_rpns(this) result(r)
         class(rpn_t), intent(in) :: this
         logical :: r
-        r = this%zdata%im == 0
+        r = this%zdata%im == 0 .and. .not. allocated(this%mat)
     end function is_real_rpns
+
+    pure module function is_matrix_rpns(this) result(r)
+        class(rpn_t), intent(in) :: this
+        logical :: r
+        r = allocated(this%mat)
+    end function is_matrix_rpns
+
+    pure module subroutine set_matrix_rpns(this, a)
+        class(rpn_t), intent(inout) :: this
+        complex(real64), intent(in) :: a(:,:)
+        this%zdata   = 0
+        this%is_cart = .true.
+        this%mat     = a
+    end subroutine set_matrix_rpns
+
+    pure module function get_matrix_rpns(this) result(a)
+        class(rpn_t), intent(in) :: this
+        complex(real64), allocatable :: a(:,:)
+        if (allocated(this%mat)) then
+            a = this%mat
+        else
+            allocate(a(0,0))
+        end if
+    end function get_matrix_rpns
+
+    pure module function rows_rpns(this) result(n)
+        class(rpn_t), intent(in) :: this
+        integer :: n
+        n = 0
+        if (allocated(this%mat)) n = size(this%mat, 1)
+    end function rows_rpns
+
+    pure module function cols_rpns(this) result(n)
+        class(rpn_t), intent(in) :: this
+        integer :: n
+        n = 0
+        if (allocated(this%mat)) n = size(this%mat, 2)
+    end function cols_rpns
 
     module function is_positive_real_rpns(this) result(r)
         class(rpn_t), intent(in) :: this
         logical :: r
-        r = this%zdata%im == 0 .and. this%zdata%re > 0
+        r = this%zdata%im == 0 .and. this%zdata%re > 0 .and. .not. allocated(this%mat)
     end function is_positive_real_rpns
 
     module subroutine set_angle_unit_rpns(this, degrees)
@@ -291,6 +373,11 @@ contains
         type(rpn_t), intent(in) :: z
         this%zdata = z%zdata
         this%is_cart = z%is_cart
+        if (allocated(z%mat)) then
+            this%mat = z%mat
+        else if (allocated(this%mat)) then
+            deallocate(this%mat)
+        end if
     end subroutine set_to_rpns
 
     module function add_rpns(a, b) result(r)
@@ -397,7 +484,7 @@ contains
         else
             z = this
         end if
-        r%zdata = z%zdata**x
+        r%zdata = c_pow(z%zdata, x)
         if (.not. is_cart) then
             r = to_polar(r)
         end if
@@ -949,6 +1036,14 @@ contains
             end do
             r = roots(1)
             current_root = 1
+            ! Real mode: a negative real has a real odd root (as cbrt), which
+            ! is root (n+1)/2 of the table; the principal one is complex
+            if (.not. complex_mode .and. a%is_real() .and. a%zdata%re < 0 &
+                .and. mod(nroots, 2) == 1) then
+                current_root = (nroots + 1)/2
+                roots(current_root) = rpn_t(cmplx(r_root(a%zdata%re, bc), 0, 8))
+                r = roots(current_root)
+            end if
         else
             r = a ** (1.0d0/bc)
         end if
@@ -1028,12 +1123,9 @@ contains
 
     module subroutine set_places(n)
         integer, intent(in) :: n
-        if (n == 0) then
-            f_small = 'i0'
-        else
-            write(f_small,'(2(a,i0),a)')  'f',0,'.',n
-            write(f_large,'(2(a,i0),a)') 'en',10+n,'.',n
-        end if
+        write(f_small,'(2(a,i0),a)')  'f',0,'.',n
+        write(f_large,'(2(a,i0),a)') 'en',10+n,'.',n
+        write(f_large3,'(2(a,i0),a)') 'en',11+n,'.',n,'e3'
         dec_places = n
     end subroutine set_places
     

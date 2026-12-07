@@ -14,14 +14,16 @@ module hp_maths
     private
 
     ! Complex unary kernels
-    public :: c_sqrt, c_cbrt, c_conj, c_negate, c_swap_reim
+    public :: c_sqrt, c_cbrt, c_pow, c_conj, c_negate, c_swap_reim
     public :: c_sin,  c_cos,  c_tan,  c_asin,  c_acos,  c_atan
     public :: c_sec,  c_csc,  c_cot,  c_asec,  c_acsc,  c_acot
     public :: c_sinh, c_cosh, c_tanh, c_asinh, c_acosh, c_atanh
     public :: c_sech, c_csch, c_coth, c_asech, c_acsch, c_acoth
     public :: c_exp,  c_exp2, c_exp10, c_ln,   c_log2,  c_log10
     ! Real-only kernels
-    public :: r_cbrt, r_hypot, r_gamma, r_factorial, r_ncr, r_npr, r_atan2
+    public :: r_cbrt, r_root, r_hypot, r_gamma, r_factorial, r_ncr, r_npr, r_atan2
+    ! Statistics
+    public :: r_cov
 
     interface
         ! --- powers / roots ---
@@ -33,6 +35,13 @@ module hp_maths
             complex(real64), intent(in) :: z
             complex(real64)             :: w
         end function c_cbrt
+        ! z**x; a whole x multiplies (exact for small powers), any other x
+        ! goes through the complex logarithm
+        pure module function c_pow(z, x) result(w)
+            complex(real64), intent(in) :: z
+            real(real64), intent(in)    :: x
+            complex(real64)             :: w
+        end function c_pow
 
         ! --- sign / parts ---
         pure module function c_conj(z) result(w)
@@ -179,6 +188,11 @@ module hp_maths
             real(real64), intent(in) :: x
             real(real64)             :: y
         end function r_cbrt
+        ! Real n-th root: an odd whole n gives a negative x its real root
+        pure module function r_root(x, n) result(y)
+            real(real64), intent(in) :: x, n
+            real(real64)             :: y
+        end function r_root
         pure module function r_hypot(x, y) result(h)
             real(real64), intent(in) :: x, y
             real(real64)             :: h
@@ -203,6 +217,14 @@ module hp_maths
             real(real64), intent(in) :: y, x
             real(real64)             :: a
         end function r_atan2
+
+        ! --- statistics ---
+        ! Population covariance, two-pass (the means first) so that data far
+        ! from zero does not cancel; r_cov(x,x) is the variance
+        pure module function r_cov(x, y) result(c)
+            real(real64), intent(in) :: x(:), y(:)
+            real(real64)             :: c
+        end function r_cov
     end interface
 
 end module hp_maths
