@@ -71,6 +71,10 @@ hp "fix4 [[1 2][2 4]] null ="                           -> [ [0.8944] [-0.4472] 
 hp "fix4 [[0 1][-1 0]] exp ="                           -> [ [0.5403 0.8415] [-0.8415 0.5403] ]
 ```
 
+## Licence
+
+hp is released under the MIT licence: see [LICENSE](LICENSE).
+
 ## Imperial units
 
 A small fixed set of imperial units converts to metric: a quantity pushes its

@@ -1,6 +1,6 @@
 name = "hp"
 version = "0.1.0"
-license = "license"
+license = "MIT"
 author = "sgeard"
 maintainer = "geardsj@gmail.com"
 copyright = "Copyright 2023, sgeard"
