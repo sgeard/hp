@@ -2,13 +2,15 @@
 ## Command-line calculator
 
 This is an *rpn* calculator with a maximum stack size of 5. It has full support for real and complex numbers
+(typed and shown as `1+2i` or `2∠30`)
 and will calculate summary statistics for a set of reals or real pairs. Spaces are important since they are used
 to distinguish tokens.
 
 It also has matrices (arithmetic, determinant, inverse, singular values, rank and null space, eigenvalues,
 and functions of a matrix such as `exp`, `ln`, `sqrt` and the trigonometric functions), keystroke programs
 with labels, tests and loops, and `solve` and `integ` over a program. The full manual is
-[MANUAL.md](MANUAL.md); inside hp, `?topic` shows the manual's section on a topic.
+[MANUAL.md](MANUAL.md); in the hp window, `?name` opens the manual's section on a command or a
+topic, and `??words` searches it.
 
 ## Building
 
@@ -58,17 +60,20 @@ options to hp).
 ## Help and examples
 
 `hp -h` lists the options and every command; [MANUAL.md](MANUAL.md) explains
-them, and `?topic` inside hp shows one section of it (`?solve`, `?ev`).
+them. In the hp window `?name` opens the section on a command or a topic
+(`?solve`, `?ev`, `?||`) and `??words` searches the text.
 
 ```
 hp "fix2 18 2 - 8 2 / * ="                              -> 64.00
-hp "2 -- complex sqrt ="                                -> (0.000000,-1.414214)
-hp -c "radians (1,pi_over_2)p ^ * degrees ="            -> (1.000000,180.000000) p
-hp "prgm lbl f sq 2 - rtn prgm 1 2 solve f ="           -> 1.414214
-hp "radians prgm lbl f sin rtn prgm 0 pi integ f ="     -> 2.000000
+hp "-4 sqrt ="                                          -> 2i
+hp "3+4i sqrt ="                                        -> 2+i
+hp -c "radians 1∠pi_over_2 ^ * degrees ="               -> 1∠180
+hp "prgm lbl .f sq 2 - rtn prgm 1 2 solve .f ="         -> 1.414214
+hp "radians prgm lbl .f sin rtn prgm 0 pi integ .f ="   -> 2
 hp "fix4 [[4 1][2 3]] ev ="                             -> [ [5.0000] [2.0000] ]
 hp "fix4 [[1 2][2 4]] null ="                           -> [ [0.8944] [-0.4472] ]
 hp "fix4 [[0 1][-1 0]] exp ="                           -> [ [0.5403 0.8415] [-0.8415 0.5403] ]
+hp "[[0 1][-4 0]] ev ="                                 -> [ [2i] [-2i] ]
 ```
 
 ## Licence
@@ -83,7 +88,7 @@ metric value, and a bare unit name converts the number in x.
 ```
 hp "5'11\" ="                 -> 1.803400      (metres)
 hp "7st5lb ="                 -> 46.720014     (kilograms)
-hp "98.6°F ="                 -> 37.000000     (Celsius; degF also works)
+hp "98.6°F ="                 -> 37            (Celsius; degF also works)
 hp "72 in ="                  -> 1.828800
 hp "14st 5'10\" ^2 / ="       -> 28.122783     (a BMI)
 ```
@@ -99,8 +104,8 @@ comma mode `,` is the decimal mark and `;` separates the parts of a complex
 number and of a statistics pair, on input and output:
 
 ```
-hp -comma "2,5 2 * ="             -> 5,000000
-hp -comma -c "(1,5;2) 2 * ="      -> (3,000000;4,000000)
+hp -comma "2,5 3 * ="             -> 7,500000
+hp -comma "1,5+2i 3 * ="          -> 4,500000+6i
 hp -comma "{ 1,5;2 3;4 } cov ="
 ```
 

@@ -4,6 +4,7 @@ submodule (rpn_stack) stack_sm
     use AVD, T1=>avd_d1
 
     use iso_fortran_env, only: output_unit
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
 
     ! See rpn_stack.f90: gfortran/flang self-select the fixed-size (non-PDT)
@@ -32,6 +33,49 @@ contains
         r = stk%high_water
     end function get_size_stackt
 
+    module function same_stackt(stk, other) result(r)
+        class(STACK_SIZE_TYPE), intent(in) :: stk, other
+        logical :: r
+        integer :: i
+        r = stk%high_water == other%high_water
+        do i = 1, stk%high_water
+            if (.not. r) exit
+            r = same_value(stk%sdata(i), other%sdata(i))
+        end do
+    end function same_stackt
+
+    ! No level holds an Infinity or a NaN, in either part of a number or in
+    ! any element of a matrix
+    module function finite_stackt(stk) result(r)
+        class(STACK_SIZE_TYPE), intent(in) :: stk
+        logical :: r
+        integer :: i
+        r = .true.
+        levels: do i = 1, stk%high_water
+            associate (v => stk%sdata(i))
+                r = ieee_is_finite(v%zdata%re)
+                if (r) r = ieee_is_finite(v%zdata%im)
+                if (r .and. allocated(v%mat)) then
+                    r = all(ieee_is_finite(real(v%mat, 8)))
+                    if (r) r = all(ieee_is_finite(aimag(v%mat)))
+                end if
+            end associate
+            if (.not. r) exit levels
+        end do levels
+    end function finite_stackt
+
+    ! Two values that are the same in every part
+    pure function same_value(a, b) result(r)
+        type(rpn_t), intent(in) :: a, b
+        logical :: r
+        r = a%zdata == b%zdata .and. (a%is_cart .eqv. b%is_cart) .and. &
+            (allocated(a%mat) .eqv. allocated(b%mat))
+        if (.not. r) return
+        if (.not. allocated(a%mat)) return
+        r = all(shape(a%mat) == shape(b%mat))
+        if (r) r = all(a%mat == b%mat)
+    end function same_value
+
     module subroutine print_stackt(stk, ve_mode)
         class(STACK_SIZE_TYPE), intent(in) :: stk
         logical, intent(in)           :: ve_mode
@@ -39,7 +83,7 @@ contains
         if (ve_mode) then
             do i=stk%high_water,1,-1
                 write(output_unit,fmt='(a)',advance='no') stk%legend(i)//' '
-                write(output_unit,'(dt)') stk%sdata(i)
+                write(output_unit,'(dt(1))') stk%sdata(i)
             end do
         else
             write(6,fmt='(dt)') stk%sdata(1)
@@ -175,6 +219,7 @@ submodule (rpn_stack) rpn_sm
 
 contains
 
+    ! A value as value_string gives it; dt(1) asks for every part in full
     module subroutine write_rpns(se, unit, iotype, v_list, iostat, iomsg)
         class(rpn_t), intent(in)    :: se
         integer, intent(in)         :: unit
@@ -182,52 +227,34 @@ contains
         integer, intent(in)         :: v_list(:)
         integer, intent(out)        :: iostat
         character(*), intent(inout) :: iomsg
-        complex(8) :: z
-        character(len=:), allocatable :: str_re, str_im
+        logical :: full
         integer :: i, j
         iostat = 0
-        if (allocated(se%mat)) then
-            ! On one line, as it would be typed: [ [1 2] [3 4] ]. Child
-            ! output does not end the record, so it is written in pieces.
-            write(unit,'(a)', iostat=iostat, iomsg=iomsg) '['
-            do i = 1, size(se%mat, 1)
-                do j = 1, size(se%mat, 2)
-                    z = se%mat(i,j)
-                    call to_string(z%re,str_re)
-                    if (complex_mode) then
-                        call to_string(z%im,str_im)
-                        str_re = '('//str_re//value_separator()//str_im//')'
-                    end if
-                    if (j == 1) then
-                        write(unit,'(a)', iostat=iostat, iomsg=iomsg) ' ['//str_re
-                    else
-                        write(unit,'(a)', iostat=iostat, iomsg=iomsg) ' '//str_re
-                    end if
-                end do
-                write(unit,'(a)', iostat=iostat, iomsg=iomsg) ']'
-            end do
-            write(unit,'(a)', iostat=iostat, iomsg=iomsg) ' ]'
+        full = size(v_list) > 0
+        if (.not. allocated(se%mat)) then
+            write(unit,'(a)', iostat=iostat, iomsg=iomsg) value_string(se%zdata, se%is_cartesian(), full)
             return
         end if
-        z = se%zdata
-        if (complex_mode) then
-            call to_string(z%re,str_re)
-            call to_string(z%im,str_im)
-            if (se%is_cartesian()) then
-                write(unit,'(a)', iostat=iostat, iomsg=iomsg) '('//str_re//value_separator()//str_im//')'
-            else
-                write(unit,'(a)', iostat=iostat, iomsg=iomsg) '('//str_re//value_separator()//str_im//') p'
-            end if
-        else
-            call to_string(z%re,str_re)
-            write(unit,'(a)', iostat=iostat, iomsg=iomsg) str_re
-        end if
-
+        ! On one line, as it would be typed: [ [1 2] [3 4] ]. Child
+        ! output does not end the record, so it is written in pieces.
+        write(unit,'(a)', iostat=iostat, iomsg=iomsg) '['
+        do i = 1, size(se%mat, 1)
+            do j = 1, size(se%mat, 2)
+                if (j == 1) write(unit,'(a)', iostat=iostat, iomsg=iomsg) ' ['
+                if (j > 1) write(unit,'(a)', iostat=iostat, iomsg=iomsg) ' '
+                write(unit,'(a)', iostat=iostat, iomsg=iomsg) value_string(se%mat(i,j), .true., full)
+            end do
+            write(unit,'(a)', iostat=iostat, iomsg=iomsg) ']'
+        end do
+        write(unit,'(a)', iostat=iostat, iomsg=iomsg) ' ]'
     end subroutine write_rpns
     
     ! Convert real to string inserting a leading 0 if necessary.
     ! Every displayed value passes through here, so a signed zero is
     ! normalised once: -0.0 shows as 0 whatever the compiler produced.
+    ! The value is rounded here on its 15 decimal digits, ties away from
+    ! zero, so the runtime is handed a value that needs no rounding and
+    ! every compiler shows the same: 1.005 at fix2 is 1.01.
     module subroutine to_string(x, str)
         real(8), intent(in) :: x
         character(len=:), allocatable, intent(out) :: str
@@ -235,7 +262,7 @@ contains
         character(1) :: mark
         real(8) :: v
         mark = decimal_mark()
-        v = merge(0.0d0, x, x == 0)
+        v = r_decimal_clean(merge(0.0d0, x, x == 0))
         s = ' '
         ! Infinity and NaN as words: the runtime may write Inf or Infinity
         ! (processor dependent - flang 21 writes Inf in a narrow field)
@@ -243,16 +270,23 @@ contains
             s = 'NaN'
         else if (.not. ieee_is_finite(v)) then
             s = merge('-Infinity', ' Infinity', v < 0)
+        ! A whole number as one, while it is short of engineering form
+        else if (int_display .and. abs(v) < 1.0d7 .and. &
+                 abs(v - anint(v)) <= eps*abs(v)) then
+            write(s,fmt='(i0)') nint(v)
         ! Plain while the decimal places can show a significant digit;
         ! fix0 rounds everything below 1e7 to a whole number
         else if (v == 0 .or. (abs(v) < 1.0d7 .and. &
                 (dec_places == 0 .or. abs(v) >= 10.0d0**(-dec_places)))) then
+            v = r_decimal_round(v, dec_places)
             if (dec_places == 0) then
                 write(s,fmt='(i0)') nint(v)
             else
                 write(s(2:),fmt='('//f_small//')',decimal=decimal) v
             end if
         else
+            ! Engineering form shows one to three digits before the mark
+            v = r_decimal_sig(v, modulo(r_decimal_exponent(v), 3) + 1 + dec_places)
             write(s(2:),fmt='('//f_large//')',decimal=decimal) v
             ! The default exponent field drops the E once |exponent| > 99
             if (index(s,'E') == 0) then
@@ -337,6 +371,12 @@ contains
         logical :: r
         r = this%zdata%im == 0 .and. this%zdata%re > 0 .and. .not. allocated(this%mat)
     end function is_positive_real_rpns
+
+    module function is_nonnegative_real_rpns(this) result(r)
+        class(rpn_t), intent(in) :: this
+        logical :: r
+        r = this%zdata%im == 0 .and. this%zdata%re >= 0 .and. .not. allocated(this%mat)
+    end function is_nonnegative_real_rpns
 
     module subroutine set_angle_unit_rpns(this, degrees)
         class(rpn_t), intent(inout) :: this
@@ -538,7 +578,8 @@ contains
         type(rpn_t), intent(in) :: a
         type(rpn_t), intent(in) :: b
         type(rpn_t) :: r
-        call r%set_value(cmplx(r_hypot(a%zdata%re, b%zdata%re), 0, 8))
+        ! of complex values, the length of the pair: their moduli
+        call r%set_value(cmplx(r_hypot(abs(a%zdata), abs(b%zdata)), 0, 8))
     end function hypot_fr
 
     module function subtract_fr(a,b) result(r)
@@ -830,7 +871,11 @@ contains
     module function gamma_fr(a) result(r)
         type(rpn_t), intent(in) :: a
         type(rpn_t) :: r
-        r = rpn_t(r_gamma(a%zdata%re))
+        if (a%zdata%im == 0) then
+            r = rpn_t(r_gamma(a%zdata%re))
+        else
+            r = rpn_t(c_gamma(a%zdata))
+        end if
     end function gamma_fr
 
     module function w_fr(a) result(res)
@@ -1133,5 +1178,65 @@ contains
         integer :: r
         r = dec_places
     end function get_places
+
+    module subroutine set_int_display(on)
+        logical, intent(in) :: on
+        int_display = on
+    end subroutine set_int_display
+
+    module function get_int_display() result(r)
+        logical :: r
+        r = int_display
+    end function get_int_display
+
+    ! A part that would not change the other if added to it, or that is
+    ! rounding noise beside 1 (what is left of e^(i pi) + 1)
+    pure function negligible(part, other) result(r)
+        real(8), intent(in) :: part, other
+        logical :: r
+        r = abs(part) <= eps*max(abs(other), 1.0d0)
+    end function negligible
+
+    module function value_string(z, is_cart, full) result(str)
+        complex(8), intent(in) :: z
+        logical, intent(in)    :: is_cart, full
+        character(len=:), allocatable :: str
+        character(*), parameter :: ANGLE = '∠'
+        character(len=:), allocatable :: s_re, s_im
+        logical :: show_re, show_im
+        call to_string(z%re, s_re)
+        call to_string(z%im, s_im)
+        if (.not. is_cart) then
+            str = s_re//ANGLE//s_im
+            return
+        end if
+        if (full) then
+            show_im = z%im /= 0
+            show_re = z%re /= 0
+        else
+            show_im = .not. negligible(z%im, z%re)
+            show_re = .not. negligible(z%re, z%im)
+        end if
+        if (.not. show_im) then
+            str = s_re
+            return
+        end if
+        ! A coefficient that is 1, or is shown as the whole number 1, is not
+        ! written: i, -i, 1+i
+        if (z%im == 1 .or. s_im == '1') then
+            s_im = 'i'
+        else if (z%im == -1 .or. s_im == '-1') then
+            s_im = '-i'
+        else
+            s_im = s_im//'i'
+        end if
+        if (.not. show_re) then
+            str = s_im
+        else if (s_im(1:1) == '-') then
+            str = s_re//s_im
+        else
+            str = s_re//'+'//s_im
+        end if
+    end function value_string
     
 end submodule rpn_sm

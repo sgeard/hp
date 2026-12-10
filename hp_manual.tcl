@@ -7,9 +7,11 @@
 # It knows nothing about hp itself; hp_tk.tcl decides where the viewer lives.
 #
 # Topics: each heading may be followed by  <!-- topics: name alias ... -->
-# (invisible on GitHub). A topic path joins names with '-', one per level,
-# from the '##' sections down: ?functions-trig-tan. Each part may be an
-# unambiguous prefix of a name.
+# and  <!-- commands: spelling ... -->  (both invisible on GitHub). A topic
+# path joins names with '-', one per level, from the '##' sections down:
+# ?functions-trig-tan. A name alone finds its section at any depth (?tan),
+# and so does a command as it is typed (?||, ?fix2); ??words searches the
+# text. The order tried is mdview::resolve.
 
 source [file join [file dirname [info script]] mdview.tcl]
 
@@ -101,33 +103,109 @@ namespace eval manual {
         }
     }
 
-    # A link in the text: to its heading's topic
+    # A link in the text: to its heading
     proc follow {target} {
         variable doc
         set h [mdview::find_anchor $doc $target]
-        if {$h ne {}} { show [mdview::path $doc $h] }
+        if {$h ne {}} { show_heading $h }
     }
 
     # --- showing ------------------------------------------------------------
 
-    # Show a topic: ?? (or {}) is the contents, anything else a topic path
-    # (with or without its leading '?').
-    proc show {topic} {
+    # Show what was asked for, as typed: ?? (or nothing) is the contents,
+    # ??words a search of the text, and ?name (or a bare name) a topic: a
+    # command, a section's name, a topic path, or the start of one.
+    proc show {request} {
         variable doc
         variable shown {}
-        set topic [string trimleft $topic ?]
+        set request [string trim $request]
         if {![start]} return
-        if {$topic eq {}} {
+        if {$request in {{} ? ??}} {
             contents
+        } elseif {[string range $request 0 1] eq {??}} {
+            search_page [string trim [string range $request 2 end]]
         } else {
-            set r [mdview::lookup $doc $topic]
-            if {[dict get $r status] eq {ok}} {
-                section [dict get $r index]
-            } else {
-                not_found $topic $r
+            if {[string index $request 0] eq {?}} {
+                set request [string range $request 1 end]
             }
+            topic $request
         }
         finish
+    }
+
+    # Show the section of heading i
+    proc show_heading {i} {
+        variable shown {}
+        if {![start]} return
+        section $i
+        finish
+    }
+
+    # The page for ?name
+    proc topic {name} {
+        variable doc
+        variable v
+        set r [mdview::resolve $doc $name]
+        switch -- [dict get $r status] {
+            ok      { section [dict get $r index] }
+            several {
+                $v put "?$name could mean more than one topic:\n\n" note
+                candidates [dict get $r candidates]
+            }
+            path    { not_found $name [dict get $r lookup] }
+            found   {
+                $v put "?$name: no topic '$name'. It is mentioned in:\n\n" note
+                hits [dict get $r hits]
+            }
+            default {
+                $v put "?$name: nothing in the manual has '$name'. The topics are:\n\n" note
+                candidates [mdview::children $doc {}]
+            }
+        }
+    }
+
+    # The page for ??words
+    proc search_page {words} {
+        variable doc
+        variable v
+        set found [mdview::search $doc $words]
+        if {$found eq {}} {
+            $v put "??$words: nothing in the manual has '$words'. The topics are:\n\n" note
+            candidates [mdview::children $doc {}]
+            return
+        }
+        set n [llength $found]
+        $v put "??$words: [expr {$n == 1 ? {1 section} : "$n sections"}]\n\n" topic
+        hits $found
+    }
+
+    # A list of headings, each a link with its topic path
+    proc candidates {list} {
+        variable doc
+        variable v
+        foreach k $list {
+            $v put "    "
+            link_to $k ?[mdview::path $doc $k]
+            $v put "  [mdview::heading_text $doc $k]\n"
+        }
+        $v put \n
+        $v link Contents {manual::show ??}
+        $v put \n
+    }
+
+    # The result of a search: each heading a link, with the line found
+    proc hits {list} {
+        variable doc
+        variable v
+        foreach hit $list {
+            lassign $hit k line
+            link_to $k
+            $v put "  ?[mdview::path $doc $k]\n" topic
+            $v put "    $line\n"
+        }
+        $v put \n
+        $v link Contents {manual::show ??}
+        $v put \n
     }
 
     # The whole manual, as an outline: '###' and '####' folded
@@ -163,14 +241,14 @@ namespace eval manual {
         variable doc
         variable v
         if {$label eq {}} { set label [mdview::heading_text $doc $i] }
-        $v link $label [list manual::show [mdview::path $doc $i]]
+        $v link $label [list manual::show_heading $i]
     }
 
     proc contents {} {
         variable doc
         variable v
         $v put "[dict get $doc title]\n" h1
-        $v put "Type ?topic to open a section directly, e.g. ?units or ?functions-trig-tan.\n\n" topic
+        $v put "Type ?name for a command or a section (?sin, ?||, ?units), or ??words to search the text.\n\n" topic
         set first 1
         foreach i [mdview::children $doc {}] {
             # a blank line between major sections
@@ -221,14 +299,14 @@ namespace eval manual {
         if {$up ne {}} {
             $v put "  |  " nav
             $v link "Up: [mdview::heading_text $doc $up]" \
-                [list manual::show [mdview::path $doc $up]] nav
+                [list manual::show_heading $up] nav
         }
         foreach step {-1 1} label {Previous Next} {
             set s [mdview::sibling $doc $i $step]
             if {$s ne {}} {
                 $v put "  |  " nav
                 $v link "$label: [mdview::heading_text $doc $s]" \
-                    [list manual::show [mdview::path $doc $s]] nav
+                    [list manual::show_heading $s] nav
             }
         }
         $v put \n
@@ -245,14 +323,7 @@ namespace eval manual {
         } else {
             $v put "?$topic: no topic '$part'$where. The topics there are:\n\n" note
         }
-        foreach k [dict get $r candidates] {
-            $v put "    "
-            link_to $k ?[mdview::path $doc $k]
-            $v put "  [mdview::heading_text $doc $k]\n"
-        }
-        $v put \n
-        $v link Contents {manual::show ??}
-        $v put \n
+        candidates [dict get $r candidates]
     }
 
     # The find entry's text, from the last match on

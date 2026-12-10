@@ -21,9 +21,11 @@ module hp_maths
     public :: c_sech, c_csch, c_coth, c_asech, c_acsch, c_acoth
     public :: c_exp,  c_exp2, c_exp10, c_ln,   c_log2,  c_log10
     ! Real-only kernels
-    public :: r_cbrt, r_root, r_hypot, r_gamma, r_factorial, r_ncr, r_npr, r_atan2
+    public :: r_cbrt, r_root, r_hypot, r_gamma, c_gamma, r_factorial, r_ncr, r_npr, r_atan2
     ! Statistics
     public :: r_cov
+    ! Decimal rounding
+    public :: r_decimal_clean, r_decimal_round, r_decimal_sig, r_decimal_exponent
 
     interface
         ! --- powers / roots ---
@@ -201,6 +203,10 @@ module hp_maths
             real(real64), intent(in) :: x
             real(real64)             :: g
         end function r_gamma
+        pure module function c_gamma(z) result(g)
+            complex(real64), intent(in) :: z
+            complex(real64)             :: g
+        end function c_gamma
         pure module function r_factorial(x) result(f)
             real(real64), intent(in) :: x
             real(real64)             :: f
@@ -225,6 +231,35 @@ module hp_maths
             real(real64), intent(in) :: x(:), y(:)
             real(real64)             :: c
         end function r_cov
+
+        ! --- decimal rounding ---
+        ! A double carries 15 decimal digits; these round on those digits,
+        ! not on the binary value behind them, so that 1.005 to two places
+        ! is 1.01. Ties go away from zero. The digits are found by an
+        ! internal write, the only I/O in this module.
+
+        ! x to 15 significant digits
+        elemental module function r_decimal_clean(x) result(r)
+            real(real64), intent(in) :: x
+            real(real64)             :: r
+        end function r_decimal_clean
+        ! x to `places` decimal places
+        elemental module function r_decimal_round(x, places) result(r)
+            real(real64), intent(in) :: x
+            integer,      intent(in) :: places
+            real(real64)             :: r
+        end function r_decimal_round
+        ! x to `nsig` significant digits (1 to 15)
+        elemental module function r_decimal_sig(x, nsig) result(r)
+            real(real64), intent(in) :: x
+            integer,      intent(in) :: nsig
+            real(real64)             :: r
+        end function r_decimal_sig
+        ! The decimal exponent of the first of x's 15 digits; 0 for zero
+        elemental module function r_decimal_exponent(x) result(e)
+            real(real64), intent(in) :: x
+            integer                  :: e
+        end function r_decimal_exponent
     end interface
 
 end module hp_maths

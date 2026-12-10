@@ -64,6 +64,7 @@ program utest_numerical
 
     use numerical
     use hp_maths
+    use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_is_nan, ieee_positive_inf, ieee_quiet_nan
     use hp_units
     use rpn_stack, only: rpn_t
     use nr_test_funcs
@@ -141,8 +142,43 @@ program utest_numerical
         call check_r('r_cov var',    r_cov([1d8+1, 1d8+2, 1d8+3], [1d8+1, 1d8+2, 1d8+3]), 2.0d0/3)
         call check_r('r_cov',        r_cov([1.0d0,3.0d0,5.0d0], [2.0d0,4.0d0,6.0d0]), 8.0d0/3)
         call check_r('r_cov const',  r_cov([2.0d0,2.0d0], [1.0d0,5.0d0]), 0.0d0)
+
+        ! Decimal rounding: on the 15 digits, ties away from zero, and the
+        ! result is the double nearest the decimal (so == is the test)
+        call check_true('clean 0.1+0.2',      r_decimal_clean(0.1d0 + 0.2d0) == 0.3d0)
+        call check_true('clean 0.29*100',     r_decimal_clean(0.29d0*100) == 29.0d0)
+        call check_true('clean keeps pi',     abs(r_decimal_clean(pi) - pi) < 1.0d-14)
+        call check_true('clean 0',            r_decimal_clean(0.0d0) == 0.0d0)
+        call check_true('clean infinity',     r_decimal_clean(ieee_value(1.0d0, ieee_positive_inf)) > huge(1.0d0))
+        call check_true('clean nan',          ieee_is_nan(r_decimal_round(ieee_value(1.0d0, ieee_quiet_nan), 2)))
+        call check_true('round 1.005',        r_decimal_round(1.005d0, 2) == 1.01d0)
+        call check_true('round 2.675',        r_decimal_round(2.675d0, 2) == 2.68d0)
+        call check_true('round 0.125',        r_decimal_round(0.125d0, 2) == 0.13d0)
+        call check_true('round -0.125',       r_decimal_round(-0.125d0, 2) == -0.13d0)
+        call check_true('round 9.995 carry',  r_decimal_round(9.995d0, 2) == 10.0d0)
+        call check_true('round 2.5 to 0',     r_decimal_round(2.5d0, 0) == 3.0d0)
+        call check_true('round 0.4 to 0',     r_decimal_round(0.4d0, 0) == 0.0d0)
+        call check_true('round 0.004',        r_decimal_round(0.004d0, 2) == 0.0d0)
+        call check_true('round 0.005',        r_decimal_round(0.005d0, 2) == 0.01d0)
+        call check_true('round 3.49825',      r_decimal_round(19.99d0*17.5d0/100, 2) == 3.5d0)
+        call check_true('round big unchanged',r_decimal_round(1.0d20, 2) == 1.0d20)
+        call check_true('round array',        all(r_decimal_round([1.005d0, 1.004d0], 2) == [1.01d0, 1.0d0]))
+        call check_true('sig 1.005e-3',       r_decimal_sig(1.005d-3, 3) == 1.01d-3)
+        call check_true('sig 999.995e9',      r_decimal_sig(999.995d9, 5) == 1.0d12)
+        call check_true('sig -1.25e20',       r_decimal_sig(-1.25d20, 2) == -1.3d20)
+        call check_true('sig subnormal',      r_decimal_sig(nearest(0.0d0, 1.0d0), 3) > 0)
+        call check_true('sig 1.5e300',        r_decimal_sig(1.55d300, 2) == 1.6d300)
+        call check_i('exponent 1234.5',       r_decimal_exponent(1234.5d0), 3)
+        call check_i('exponent 0.001',        r_decimal_exponent(0.001d0), -3)
+        call check_i('exponent 999.9999999999999999', r_decimal_exponent(999.99999999999994d0), 3)
+        call check_i('exponent 0',            r_decimal_exponent(0.0d0), 0)
         call check_r('r_hypot',      r_hypot(3.0d0,4.0d0),  5.0d0)
         call check_r('r_gamma',      r_gamma(5.0d0),        24.0d0)
+        call check_c('c_gamma(5)',   c_gamma((5.0d0,0.0d0)), (24.0d0,0.0d0))
+        call check_c('c_gamma(1+i)', c_gamma((1.0d0,1.0d0)), (0.49801566811835604d0,-0.15494982830181069d0))
+        call check_c('c_gamma(1/2)', c_gamma((0.5d0,0.0d0))**2, (3.141592653589793d0,0.0d0))
+        call check_c('c_gamma: z gamma(z)', c_gamma((-2.5d0,1.5d0))*(-2.5d0,1.5d0), c_gamma((-1.5d0,1.5d0)))
+        call check_c('c_gamma: reflection', c_gamma((0.3d0,2.0d0))*c_gamma((0.7d0,-2.0d0))*sin(3.141592653589793d0*(0.3d0,2.0d0)), (3.141592653589793d0,0.0d0))
         call check_r('r_factorial',  r_factorial(5.0d0),    120.0d0)
         call check_r('r_factorial(0)',r_factorial(0.0d0),   1.0d0)
         call check_r('r_ncr',        r_ncr(5.0d0,2.0d0),    10.0d0)
@@ -302,6 +338,117 @@ program utest_numerical
             call check_s('convert_unit(in) to km label', q%label(), 'km')
         end block
         call check_s('metric_names', metric_names(), 'mm cm m km g kg mL ml L l ha °C')
+        ! any unit to any unit of its kind: a metric source, an imperial result
+        call check_qt('180cm',      targets_none(), 1.8d0,        'm')
+        call check_qt('180cm',      targets_of('mm'), 1800.0d0,   'mm')
+        call check_qt('180cm→ft',   targets_none(), 1.8d0/0.3048d0, 'ft')
+        call check_qt('180cmft',    targets_none(), 1.8d0/0.3048d0, 'ft')
+        call check_qt('180cm->ft',  targets_none(), 1.8d0/0.3048d0, 'ft')
+        call check_qt('70kg→st',    targets_none(), 70.0d0/6.35029318d0, 'st')
+        call check_qt('20°C→°F',    targets_none(), 68.0d0,       '°F')
+        call check_qt('-40°C°F',    targets_none(), -40.0d0,      '°F')
+        call check_qt('100°C→degF', targets_none(), 212.0d0,      'degF')
+        call check_qt('2ha→acre',   targets_none(), 2.0d0/0.40468564224d0, 'acre')
+        call check_qt('1L→pt',      targets_none(), 1.0d0/0.56826125d0, 'pt')
+        call check_qt('1500mm→m',   targets_none(), 1.5d0,        'm')
+        call check_qt('6ft→in',     targets_none(), 72.0d0,       'in')
+        call check_qt('1m80cm',     targets_none(), 1.8d0,        'm')
+        call check_qt('5mmm',       targets_none(), 0.005d0,      'm')    ! longest unit first
+        call check_qt('5m→mm',      targets_none(), 5000.0d0,     'mm')
+        call check_qt('1gal',       targets_none(), 4.54609d0,    'L')    ! not g to al
+        call check_qt('180cm→ft',   targets_of('mm'), 1.8d0/0.3048d0, 'ft')
+        call check_bad('180cmkg',   Q_MIXED_UNITS,   'mixed units')
+        call check_bad('20°C5°F',   Q_MIXED_UNITS,   'mixed units')
+        call check_bad('1m2m',      Q_REPEATED_UNIT, 'repeated unit')
+        call check_bad('1mL2ml',    Q_REPEATED_UNIT, 'repeated unit')
+        call check_bad('180cm→',    Q_NOT_QUANTITY,  '')
+        call check_i('is_unit(m→ft)',  merge(1,0,is_unit('m→ft')),  1)
+        call check_i('is_unit(m->ft)', merge(1,0,is_unit('m->ft')), 1)
+        call check_i('is_unit(mft)',   merge(1,0,is_unit('mft')),   0)   ! a bare metric unit needs the arrow
+        call check_i('is_unit(min)',   merge(1,0,is_unit('min')),   0)
+        call check_i('is_unit(g)',     merge(1,0,is_unit('g')),     0)
+        call check_i('is_unit(inft)',  merge(1,0,is_unit('inft')),  1)
+        call check_conv('m→ft',  1.8034d0, '1.8034m→ft')
+        call check_conv('kg->lb', 70.0d0,  '70kglb')
+        call check_conv('°C→°F', 37.0d0,   '37°C°F')
+        call check_conv('inft',  72.0d0,   '72in→ft')
+        call check_i('convert_unit(m→kg)', convert_status('m→kg'), Q_MIXED_UNITS)
+        call check_c('convert_unit_c(m→ft)', convert_unit_c('m→ft', (3.048d0,0.3048d0)), &
+                     (10.0d0,1.0d0))
+        call check_c('convert_unit_c(°C→°F)', convert_unit_c('°C→°F', (100.0d0,5.0d0)), &
+                     (212.0d0,9.0d0))
+        call check_s('unit_names', unit_names(), &
+                     'in " '''' ft '' yd mi oz lb st floz pt gal acre degF °F')
+        ! '' is another way to type "
+        call check_qt('5''11''''',   targets_none(), 1.8034d0,     'm')
+        call check_qt('1''''',       targets_none(), 0.0254d0,     'm')
+        call check_qt('5''11''''→cm', targets_none(), 180.34d0,    'cm')
+        call check_qt('1ft→''''',    targets_none(), 12.0d0,       "''")
+        call check_bad('5''11''''2"', Q_REPEATED_UNIT, 'repeated unit')
+        ! angles: deg ° rad, minutes and seconds after an angle unit; with
+        ! no result unit the angle mode held in the targets (default deg)
+        angles: block
+            type(unit_targets_t) :: td, tr
+            type(quantity_t) :: q
+            real(real64), parameter :: d2r = acos(-1.0d0)/180
+            logical :: ok
+            call td%set_angle(.true.)
+            call tr%set_angle(.false.)
+            call check_qt('1deg→rad',     targets_none(), d2r,           'rad')
+            call check_qt('1deg->rad',    targets_none(), d2r,           'rad')
+            call check_qt('1degrad',      targets_none(), d2r,           'rad')
+            call check_qt('1°→rad',       targets_none(), d2r,           'rad')
+            call check_qt('1rad→deg',     targets_none(), 1/d2r,         'deg')
+            call check_qt('1rad→°',       targets_none(), 1/d2r,         '°')
+            call check_qt('90deg',        targets_none(), 90.0d0,        'deg')
+            call check_qt('90deg',        td,             90.0d0,        'deg')
+            call check_qt('90deg',        tr,             90*d2r,        'rad')
+            call check_qt('1rad',         td,             1/d2r,         'deg')
+            call check_qt('1rad',         tr,             1.0d0,         'rad')
+            call check_qt('90deg→deg',    tr,             90.0d0,        'deg')
+            call check_qt('12deg30''15''''', td,          12.5d0 + 15.0d0/3600, 'deg')
+            call check_qt('12°30''15"',   td,             12.5d0 + 15.0d0/3600, 'deg')
+            call check_qt('12deg30''15"', tr,             (12.5d0 + 15.0d0/3600)*d2r, 'rad')
+            call check_qt('-12deg30''',   td,             -12.5d0,       'deg')
+            call check_qt('0deg30''',     td,             0.5d0,         'deg')
+            call check_qt('12deg30''→rad', td,            12.5d0*d2r,    'rad')
+            call check_qt('12deg30''rad', td,             12.5d0*d2r,    'rad')
+            call check_qt('1deg→''',      td,             60.0d0,        "'")
+            call check_qt('1deg→"',       td,             3600.0d0,      '"')
+            call check_qt('1°→''''',      td,             3600.0d0,      "''")
+            call check_qt('30''→rad',     td,             0.5d0*d2r,     'rad')   ! minutes: the result is an angle
+            call check_qt('30''→deg',     td,             0.5d0,         'deg')
+            call check_qt('30"→deg',      td,             30.0d0/3600,   'deg')
+            call check_qt('30''',         td,             9.144d0,       'm')     ! alone it is feet
+            call check_qt('30''→"',       td,             360.0d0,       '"')     ! and feet to inches
+            call check_qt('1degF',        td,             (1-32)*5/9.0d0, '°C')         ! not 1 deg in F
+            call check_bad('12deg30deg',  Q_REPEATED_UNIT, 'repeated unit')
+            call check_bad('12deg30°',    Q_REPEATED_UNIT, 'repeated unit')
+            call check_bad('12deg5''6''', Q_REPEATED_UNIT, 'repeated unit')
+            call check_bad('12deg5kg',    Q_MIXED_UNITS,   'mixed units')
+            call check_bad('1deg→m',      Q_MIXED_UNITS,   'mixed units')
+            call check_bad('5ft3deg',     Q_MIXED_UNITS,   'mixed units')
+            call check_i('is_unit(deg→rad)', merge(1,0,is_unit('deg→rad')), 1)
+            call check_i('is_unit(rad->deg)', merge(1,0,is_unit('rad->deg')), 1)
+            call check_i('is_unit(''→deg)', merge(1,0,is_unit('''→deg')),   1)
+            call check_i('is_unit(deg)',   merge(1,0,is_unit('deg')),       0)   ! deg and rad set the angle mode
+            call check_i('is_unit(rad)',   merge(1,0,is_unit('rad')),       0)
+            call check_i('is_unit(°)',     merge(1,0,is_unit('°')),         0)
+            call check_i('is_unit(degrad)', merge(1,0,is_unit('degrad')),   0)   ! an angle needs the arrow
+            call check_conv('deg→rad', 180.0d0, '180deg→rad')
+            call check_conv('rad→deg', 1.0d0,   '1rad→deg')
+            call check_conv('''→deg',  90.0d0,  '90''→deg')
+            q = convert_unit('''', 30.0d0, tr)
+            call check_r('convert_unit('') is feet', q%value, 9.144d0)
+            call check_i('convert_unit(deg→m)', convert_status('deg→m'), Q_MIXED_UNITS)
+            call check_c('convert_unit_c(deg→rad)', convert_unit_c('deg→rad', (180.0d0,90.0d0)), &
+                         cmplx(180*d2r, 90*d2r, real64))
+            call tr%set('rad', ok)
+            call check_i('to rad refused', merge(1,0,ok), 0)
+            call tr%set('deg', ok)
+            call check_i('to deg refused', merge(1,0,ok), 0)
+            call check_s('angle_names', angle_names(), 'deg ° rad '' " ''''')
+        end block angles
         ! decimal comma: the mark is passed in, the other mark is not a number
         call check_r('5,5ft (comma)',     value_of('5,5ft', ','),     1.6764d0)
         call check_r('98,6°F (comma)',    value_of('98,6°F', ','),    37.0d0)

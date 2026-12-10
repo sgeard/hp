@@ -1,13 +1,14 @@
 # The hp calculator manual
 
 hp is an RPN (reverse Polish) calculator. It works on real or complex
-numbers, in degrees or radians, and converts imperial units to metric. It runs
-in a terminal, as a one-line expression evaluator, or behind a small window on
-the desktop and on Android.
+numbers, in degrees or radians, and converts between imperial and metric
+units. It runs in a terminal, as a one-line expression evaluator, or behind
+a small window on the desktop and on Android.
 
 `help` (or `hp -h`) prints a one-screen summary of every command. This manual
-explains them. In the windowed version type `??` for these contents, or
-`?topic` to open one section: `?units`, `?functions-trig-tan`.
+explains them. In the windowed version type `??` for these contents, `?` and
+a command or a section name to open its section (`?sin`, `?units`), or `??`
+and some words to search; see [This manual](#this-manual).
 
 ## Introduction
 <!-- topics: intro introduction rpn -->
@@ -21,7 +22,7 @@ the stack and puts its result back there. The bottom entry is called `x`, the
 one above it `y`. `+` adds `y` and `x`; `sqrt` replaces `x` by its square root.
 
 ```
-hp "2 3 + 4 * =" -> 20.000000
+hp "2 3 + 4 * =" -> 20
 hp "2 sqrt =" -> 1.414214
 ```
 
@@ -31,11 +32,11 @@ own to type one line at a time instead. See [Running hp](#running-hp).
 
 ```
 $ hp
-0.000000
+0
 :: 2 3 +
-5.000000
+5
 :: 4 *
-20.000000
+20
 :: q
 ```
 
@@ -56,15 +57,17 @@ A number is an optional sign, digits with at most one decimal point, and an
 optional exponent written with `e`, `E`, `d` or `D`:
 
 ```
-hp "1.5e3 =" -> 1500.000000
-hp "1d3 =" -> 1000.000000
+hp "1.5e3 =" -> 1500
+hp "1d3 =" -> 1000
 hp "-.5 =" -> -0.500000
-hp "+5 =" -> 5.000000
+hp "+5 =" -> 5
 ```
 
-The exponent needs its letter: `1+2` is not 100, it is an error. `inf`,
-`infinity` and `nan` (any case) are accepted. In decimal-comma mode the
-decimal mark is `,` instead of `.`; see [Decimal comma](#decimal-comma).
+The exponent needs its letter: `1+2` is not 100, it is an error. A sign goes
+with a number only: `-pi` is an error, so type `pi --`. `inf`, `infinity`
+and `nan` are refused, as a number too large to hold is. In decimal-comma
+mode the decimal mark is `,` instead of `.`; see
+[Decimal comma](#decimal-comma).
 
 ### Errors
 <!-- topics: errors error unknown -->
@@ -74,13 +77,13 @@ A reason follows where there is one:
 
 ```
 $ hp
-0.000000
+0
 :: 2 frog
 frog ???
-2.000000
+2
 :: +
 + ??? needs 2 operands
-2.000000
+2
 :: q
 ```
 
@@ -88,10 +91,14 @@ The rest of the line is still applied after an error.
 
 ### Ending
 <!-- topics: ending quit end -->
+<!-- commands: = q quit -->
 
 `=`, `q` or `quit` ends hp. In an expression given as an argument, `=` is how
 the result is printed and the program stopped; without it hp goes on to read
-lines from the keyboard. End of input (Ctrl-D) also quits.
+lines from the keyboard. Typed at the prompt, or in the window, `=` is the
+same as `q`: hp stops there and then, and the window closes. The result is
+already on show after each line, so nothing is needed to see it. End of
+input (Ctrl-D) also quits.
 
 ## The stack
 <!-- topics: stack registers -->
@@ -101,24 +108,25 @@ The stack holds five values, called `x` (the bottom, where results appear),
 `x`; in verbose mode (`verbose`, or `-v`) it shows every value on the stack.
 
 ```
-hp -v "1 2 3 =" -> x: 3.000000
+hp -v "1 2 3 =" -> x: 3
 ```
 
 ```
 $ hp -v
 :: 1 2 3
-z: 1.000000
-y: 2.000000
-x: 3.000000
+z: 1
+y: 2
+x: 3
 :: q
 ```
 
 ### Stack commands
 <!-- topics: commands cmds -->
+<!-- commands: xy XY ^ ↑ R r drop clx CLX cl CL cla CLA ss -->
 
 | Command | Effect |
 |---|---|
-| `^` | duplicate: push a copy of `x` |
+| `^` or `↑` | duplicate: push a copy of `x` |
 | `xy` | swap `x` and `y` |
 | `drop` | remove `x` |
 | `R` | roll down: the top value moves to `x`, the rest move up |
@@ -126,53 +134,79 @@ x: 3.000000
 | `clx` | set `x` to 0 |
 | `cl` | clear the stack |
 | `cla` | clear the stack, the memories and the statistics |
+| `undo` | put the stack back as it was before the last change (see [Undo](#undo)) |
 | `ss` | show the whole stack once, whatever the mode |
 
 ```
-hp "5 ^ * =" -> 25.000000
-hp "1 2 xy =" -> 1.000000
-hp "1 2 drop =" -> 1.000000
-hp "1 2 3 R =" -> 1.000000
-hp "1 2 3 r =" -> 2.000000
+hp "5 ^ * =" -> 25
+hp "5 ↑ * =" -> 25
+hp "1 2 xy =" -> 1
+hp "1 2 drop =" -> 1
+hp "1 2 3 R =" -> 1
+hp "1 2 3 r =" -> 2
 ```
 
 `CLX`, `CL`, `CLA` and `XY` are accepted as well.
+
+### Undo
+<!-- topics: undo back mistake -->
+<!-- commands: undo ← -->
+
+`undo` (or `←`) puts the stack back as it was before the last token that
+changed it, so a wrong operator does not lose its operands:
+
+```
+hp "3 4 + undo - =" -> -1
+hp "1 2 3 cl undo + =" -> 5
+```
+
+It also puts back the data of the [statistics](#statistics), so a value
+added by mistake with `S` returns to x, and at the prompt `undo` then shows
+the count and the total as they are again. Memories, modes and the program are
+left as they are. `undo` goes back one step only: a second one says
+`undo ??? nothing to undo`. A program run from the keyboard is one step, and
+so is a whole list or matrix. `undo` is for the keyboard: it is not a step
+of a program.
 
 ## Operators
 <!-- topics: operators ops arithmetic -->
 
 The operators take `y` and `x` (or just `x`) and leave one result in `x`.
-Each also works in complex mode.
+Each works on complex values too, in either mode.
 
 ### Add
 <!-- topics: add plus -->
+<!-- commands: + -->
 
 `+` gives y + x.
 
 ```
-hp "2 3 + =" -> 5.000000
+hp "2 3 + =" -> 5
 ```
 
 ### Subtract
 <!-- topics: subtract minus -->
+<!-- commands: - − -->
 
 `-` gives y − x. The Unicode minus `−` is accepted too.
 
 ```
-hp "2 3 - =" -> -1.000000
+hp "2 3 - =" -> -1
 ```
 
 ### Multiply
 <!-- topics: multiply times -->
+<!-- commands: * × -->
 
 `*` gives y × x. `×` is accepted too.
 
 ```
-hp "6 3 * =" -> 18.000000
+hp "6 3 * =" -> 18
 ```
 
 ### Divide
 <!-- topics: divide -->
+<!-- commands: / ÷ ∕ -->
 
 `/` gives y ÷ x. `÷` and `∕` are accepted too.
 
@@ -183,27 +217,31 @@ hp "6 4 / =" -> 1.500000
 Dividing by zero is an error, and the stack is left as it was:
 
 ```
-hp "1 0 / =" -> 0.000000
+hp "1 0 / =" -> 0
 ```
 
 The line before that last one is `/ ??? division by zero`.
 
 ### Percent
 <!-- topics: percent -->
+<!-- commands: % -->
 
 `%` gives x per cent of y: y × x / 100.
 
 ```
-hp "200 15 % =" -> 30.000000
+hp "200 15 % =" -> 30
 ```
+
+In [finance mode](#finance) the result is rounded to the decimal places.
 
 ### Power
 <!-- topics: power pow -->
+<!-- commands: ^x -->
 
 `^x` raises y to the power x.
 
 ```
-hp "2 10 ^x =" -> 1024.000000
+hp "2 10 ^x =" -> 1024
 hp "2 0.5 ^x =" -> 1.414214
 ```
 
@@ -213,11 +251,12 @@ exact where the multiplication is.
 
 ### Root
 <!-- topics: root -->
+<!-- commands: ^/x > < -->
 
 `^/x` takes the x-th root of y. x must be real.
 
 ```
-hp "8 3 ^/x =" -> 2.000000
+hp "8 3 ^/x =" -> 2
 ```
 
 A number has x different x-th roots in the complex plane. `^/x` gives the
@@ -225,7 +264,7 @@ principal one; `>` steps on to the next and `<` back to the previous, round
 and round. This is most use in complex mode:
 
 ```
-hp -c "8 3 ^/x > =" -> (-1.000000,1.732051)
+hp -c "8 3 ^/x > =" -> -1+1.732051i
 ```
 
 For a negative y the principal root is complex. In real mode an odd root
@@ -233,12 +272,13 @@ of a negative number is the real one, as with `cbrt`; complex mode gives the
 principal root:
 
 ```
-hp "-8 3 ^/x =" -> -2.000000
-hp -c "-8 3 ^/x =" -> (1.000000,1.732051)
+hp "-8 3 ^/x =" -> -2
+hp -c "-8 3 ^/x =" -> 1+1.732051i
 ```
 
 ### Reciprocal
 <!-- topics: reciprocal inverse -->
+<!-- commands: 1/ -->
 
 `1/` gives 1 ÷ x.
 
@@ -250,98 +290,135 @@ The reciprocal of zero is an error (`1/ ??? division by zero`), as for `/`.
 
 ### Change sign
 <!-- topics: negate chs sign -->
+<!-- commands: -- -->
 
 `--` changes the sign of x. (A single `-` subtracts.)
 
 ```
-hp "3 -- =" -> -3.000000
+hp "3 -- =" -> -3
 ```
 
 ### Hypotenuse
 <!-- topics: hypot hypotenuse length -->
+<!-- commands: || len -->
 
 In real mode `||` (or `len`) gives the hypotenuse √(y² + x²). In complex mode
 it takes one value and gives its modulus |x|, as a real number.
 
+The hypotenuse of two complex values is taken from their moduli. `abs` gives
+the modulus of one value in either mode.
+
 ```
-hp "3 4 || =" -> 5.000000
-hp -c "(3,4) || =" -> (5.000000,0.000000)
+hp "3 4 || =" -> 5
+hp -c "(3,4) || =" -> 5
+```
+
+### Absolute value
+<!-- topics: abs absolute modulus magnitude -->
+
+`abs` takes one value and gives its size without the sign. For a complex
+number that is the modulus, and on a matrix it is done to every element.
+(`||` is different in real mode: it takes two values.)
+
+```
+hp "-5 abs =" -> 5
+hp -c "(3,4) abs =" -> 5
+hp "[[-1 2.5][-3.5 4]] abs =" -> [ [1 2.500000] [3.500000 4] ]
+```
+
+### Remainder
+<!-- topics: mod modulo remainder -->
+
+`mod` gives what is left of y after whole multiples of x are taken away. The
+result has the sign of x, so an angle or a time of day wraps the way you
+expect. Both values must be real, and x must not be zero.
+In [finance mode](#finance) a remainder that should be nothing is nothing.
+
+```
+hp "7 3 mod =" -> 1
+hp "7.5 2 mod =" -> 1.500000
+hp "-7 3 mod =" -> 2
+hp "7 -3 mod =" -> -2
+hp "-30 360 mod =" -> 330
 ```
 
 ## Functions
 <!-- topics: functions func -->
 
 Functions replace `x` by a function of it, except where an entry says
-otherwise. All of them accept complex values in complex mode.
+otherwise. All of them accept complex values, in either mode.
 
 ### Powers and roots
 <!-- topics: powers roots -->
 
 #### sq
 <!-- topics: sq square -->
+<!-- commands: ^2 -->
 
 `sq` (or `^2`) squares x.
 
 ```
-hp "4 sq =" -> 16.000000
+hp "4 sq =" -> 16
 ```
 
 #### sqrt
 <!-- topics: sqrt -->
+<!-- commands: ^/2 √ -->
 
 `sqrt` (or `^/2`, `√`) gives the square root. The root of a negative number
-is imaginary: use complex mode, where `-4 sqrt` is (0, 2). In real mode only
-the real part, 0, is shown, with a note saying so; see
-[Complex mode](#complex-mode).
+is imaginary: `-4 sqrt` is `2i`. See [Complex numbers](#complex-numbers).
 
 ```
 hp "2 sqrt =" -> 1.414214
-hp -c "-4 sqrt =" -> (0.000000,2.000000)
+hp -c "-4 sqrt =" -> 2i
 ```
 
 #### cb
 <!-- topics: cb cube -->
+<!-- commands: ^3 -->
 
 `cb` (or `^3`) cubes x.
 
 ```
-hp "2 cb =" -> 8.000000
+hp "2 cb =" -> 8
 ```
 
 #### cbrt
 <!-- topics: cbrt -->
+<!-- commands: ^/3 -->
 
 `cbrt` (or `^/3`) gives the cube root. A real number has a real cube root,
 negative numbers included.
 
 ```
-hp "27 cbrt =" -> 3.000000
-hp "-8 cbrt =" -> -2.000000
+hp "27 cbrt =" -> 3
+hp "-8 cbrt =" -> -2
 ```
 
 ### Exponentials and logarithms
 <!-- topics: logs log exp -->
 
 #### ln
-<!-- topics: ln log -->
+<!-- topics: ln -->
 
-`ln` (or `log`) is the natural logarithm, base e.
+`ln` is the natural logarithm, base e.
 
 ```
 hp "100 ln =" -> 4.605170
-hp "100 log =" -> 4.605170
 ```
 
-The logarithm of a negative number is complex: in complex mode `-1 ln` is
-(0, π).
+The logarithm of a negative number is complex: `-1 ln` is `3.141593i`. See
+[Complex numbers](#complex-numbers).
 
 #### log10
-<!-- topics: log10 -->
+<!-- topics: log log10 -->
+<!-- commands: log log10 -->
 
-`log10` is the logarithm to base 10.
+`log` (or `log10`) is the logarithm to base 10.
 
 ```
-hp "100 log10 =" -> 2.000000
+hp "100 log =" -> 2
+hp "1000 log10 =" -> 3
 ```
 
 #### log2
@@ -350,34 +427,38 @@ hp "100 log10 =" -> 2.000000
 `log2` is the logarithm to base 2.
 
 ```
-hp "8 log2 =" -> 3.000000
+hp "8 log2 =" -> 3
 ```
 
 #### exp
-<!-- topics: exp alog -->
+<!-- topics: exp -->
+<!-- commands: exp -->
 
-`exp` (or `alog`) gives eˣ.
+`exp` gives eˣ.
 
 ```
 hp "2 exp =" -> 7.389056
 ```
 
 #### alog10
-<!-- topics: alog10 ten -->
+<!-- topics: alog alog10 ten -->
+<!-- commands: ^*10 -->
 
-`alog10` (or `^*10`) gives 10ˣ.
+`alog` (or `alog10`, or `^*10`) gives 10ˣ.
 
 ```
-hp "3 alog10 =" -> 1000.000000
+hp "3 alog =" -> 1000
+hp "3 alog10 =" -> 1000
 ```
 
 #### alog2
 <!-- topics: alog2 two -->
+<!-- commands: ^*2 -->
 
 `alog2` (or `^*2`) gives 2ˣ.
 
 ```
-hp "3 alog2 =" -> 8.000000
+hp "3 alog2 =" -> 8
 ```
 
 ### Trigonometric
@@ -406,7 +487,7 @@ hp "60 cos =" -> 0.500000
 <!-- topics: tan tangent -->
 
 ```
-hp "45 tan =" -> 1.000000
+hp "45 tan =" -> 1
 ```
 
 At 90° the tangent is infinite, but 90° in radians is not exact, so hp
@@ -418,7 +499,7 @@ gives a very large number instead (about 1.6 × 10¹⁶).
 The secant, 1/cos x.
 
 ```
-hp "60 sec =" -> 2.000000
+hp "60 sec =" -> 2
 ```
 
 #### csc
@@ -427,7 +508,7 @@ hp "60 sec =" -> 2.000000
 The cosecant, 1/sin x. `cosec` is the same.
 
 ```
-hp "30 csc =" -> 2.000000
+hp "30 csc =" -> 2
 ```
 
 #### cot
@@ -436,7 +517,7 @@ hp "30 csc =" -> 2.000000
 The cotangent, 1/tan x.
 
 ```
-hp "45 cot =" -> 1.000000
+hp "45 cot =" -> 1
 ```
 
 #### asin
@@ -445,10 +526,12 @@ hp "45 cot =" -> 1.000000
 The inverse sine, giving an angle from −90° to 90°.
 
 ```
-hp "0.5 asin =" -> 30.000000
+hp "0.5 asin =" -> 30
 ```
 
-Outside −1…1 the result is complex; use complex mode.
+Outside −1…1 the result is complex (see [Real results only](#real-results-only)
+to have it refused instead): `2 asin` is `90+75.456129i`, a complex angle in
+degrees; see [Angles](#angles).
 
 #### acos
 <!-- topics: acos arccos -->
@@ -456,7 +539,7 @@ Outside −1…1 the result is complex; use complex mode.
 The inverse cosine, giving an angle from 0° to 180°.
 
 ```
-hp "0.5 acos =" -> 60.000000
+hp "0.5 acos =" -> 60
 ```
 
 #### atan
@@ -465,7 +548,7 @@ hp "0.5 acos =" -> 60.000000
 The inverse tangent, giving an angle from −90° to 90°.
 
 ```
-hp "1 atan =" -> 45.000000
+hp "1 atan =" -> 45
 ```
 
 #### atan2
@@ -474,10 +557,12 @@ hp "1 atan =" -> 45.000000
 `atan2` takes two values and gives the angle of the point (x, y) from the
 x axis, with y entered first: `y x atan2`. Unlike `atan`, it uses the signs
 of both to give the full range of angles.
+Both must be real numbers: a complex one is refused, `atan2 ??? needs real
+numbers`.
 
 ```
-hp "1 1 atan2 =" -> 45.000000
-hp "1 -1 atan2 =" -> 135.000000
+hp "1 1 atan2 =" -> 45
+hp "1 -1 atan2 =" -> 135
 ```
 
 #### asec
@@ -486,7 +571,7 @@ hp "1 -1 atan2 =" -> 135.000000
 The inverse secant, acos(1/x).
 
 ```
-hp "2 asec =" -> 60.000000
+hp "2 asec =" -> 60
 ```
 
 #### acsc
@@ -495,7 +580,7 @@ hp "2 asec =" -> 60.000000
 The inverse cosecant, asin(1/x). `acosec` is the same.
 
 ```
-hp "2 acsc =" -> 30.000000
+hp "2 acsc =" -> 30
 ```
 
 #### acot
@@ -504,7 +589,7 @@ hp "2 acsc =" -> 30.000000
 The inverse cotangent, atan(1/x).
 
 ```
-hp "1 acot =" -> 45.000000
+hp "1 acot =" -> 45
 ```
 
 ### Hyperbolic
@@ -571,7 +656,7 @@ hp "1 asinh =" -> 0.881374
 #### acosh
 <!-- topics: acosh -->
 
-Defined for x ≥ 1.
+Real for x ≥ 1; below that the result is complex.
 
 ```
 hp "2 acosh =" -> 1.316958
@@ -580,7 +665,7 @@ hp "2 acosh =" -> 1.316958
 #### atanh
 <!-- topics: atanh -->
 
-Defined for −1 < x < 1.
+Real for −1 < x < 1; outside that the result is complex.
 
 ```
 hp "0.5 atanh =" -> 0.549306
@@ -589,7 +674,7 @@ hp "0.5 atanh =" -> 0.549306
 #### asech
 <!-- topics: asech -->
 
-acosh(1/x), for 0 < x ≤ 1.
+acosh(1/x): real for 0 < x ≤ 1, complex otherwise.
 
 ```
 hp "0.5 asech =" -> 1.316958
@@ -607,7 +692,7 @@ hp "1 acsch =" -> 0.881374
 #### acoth
 <!-- topics: acoth -->
 
-atanh(1/x), for |x| > 1.
+atanh(1/x): real for |x| > 1, complex inside that.
 
 ```
 hp "2 acoth =" -> 0.549306
@@ -619,33 +704,39 @@ hp "2 acoth =" -> 0.549306
 #### gamma
 <!-- topics: gamma -->
 
-The gamma function Γ(x). For a whole number n, Γ(n) = (n − 1)!.
+The gamma function Γ(x), of a real or a complex number. For a whole number
+n, Γ(n) = (n − 1)!. It has no value at 0 or at a negative whole number:
+`gamma ??? out of range`.
 
 ```
-hp "5 gamma =" -> 24.000000
+hp "5 gamma =" -> 24
 hp "0.5 gamma =" -> 1.772454
+hp "1+i gamma =" -> 0.498016-0.154950i
 ```
 
 #### Factorial
 <!-- topics: factorial fact -->
+<!-- commands: ! -->
 
-`!` gives x! for x > 0. A fraction is allowed: x! is Γ(x + 1).
+`!` gives x! for x of 0 or more. A fraction is allowed: x! is Γ(x + 1).
 
 ```
-hp "5 ! =" -> 120.000000
+hp "5 ! =" -> 120
 hp "0.5 ! =" -> 0.886227
+hp "0 ! =" -> 1
 ```
 
-The largest factorial that fits is 170!; beyond it the result is `Infinity`.
+The largest factorial that fits is 170!; beyond it `!` is refused as out of
+range (see [Overflow and division by zero](#overflow-and-division-by-zero)).
 
 #### ncr
 <!-- topics: ncr combinations -->
 
 `y x ncr` is the number of ways to choose x things from y, ignoring order.
-Both must be positive. It is 0 when x > y.
+Neither may be negative. It is 0 when x > y.
 
 ```
-hp "10 3 ncr =" -> 120.000000
+hp "10 3 ncr =" -> 120
 ```
 
 #### npr
@@ -654,13 +745,14 @@ hp "10 3 ncr =" -> 120.000000
 `y x npr` is the number of ordered choices of x things from y.
 
 ```
-hp "10 3 npr =" -> 720.000000
+hp "10 3 npr =" -> 720
 ```
 
 #### Lambert W
 <!-- topics: lambertw w -->
+<!-- commands: W -->
 
-`W` solves w·eʷ = x for w (real mode only). It is defined for x ≥ −1/e.
+`W` solves w·eʷ = x for w, x a real number. It is defined for x ≥ −1/e.
 
 For x ≥ 0 there is one answer. For −1/e < x < 0 there are two, and both are
 put on the stack: the lower one (the W₋₁ branch, below −1) in `x` and the
@@ -679,13 +771,21 @@ x: -2.542641
 :: q
 ```
 
-Below −1/e there is no real answer: hp prints an error message and leaves x
-alone.
+Below −1/e there is no real answer, `W ??? out of range, needs -1/e or more`,
+and a complex x is refused, `W ??? needs a real number`. Either way x is
+left alone.
 
 ### Rounding
 <!-- topics: rounding round -->
 
-These work in real mode only; in complex mode they leave x unchanged.
+These work on one value. On a complex number they round the real and the
+imaginary part alike, and on a matrix every element, so a real number and a
+complex number with no imaginary part give the same answer.
+
+```
+hp -c "3.7-4.2i int =" -> 3-4i
+hp "[[1.5 -2.5]] nint =" -> [ [2 -2] ]
+```
 
 #### int
 <!-- topics: int integer -->
@@ -693,8 +793,8 @@ These work in real mode only; in complex mode they leave x unchanged.
 The integer part, rounding towards zero.
 
 ```
-hp "7.5 int =" -> 7.000000
-hp "-7.5 int =" -> -7.000000
+hp "7.5 int =" -> 7
+hp "-7.5 int =" -> -7
 ```
 
 #### rem
@@ -713,59 +813,104 @@ The nearest whole number. A value exactly halfway goes to the even
 neighbour, so that rounding many values is not biased upwards.
 
 ```
-hp "2.5 nint =" -> 2.000000
-hp "3.5 nint =" -> 4.000000
+hp "2.5 nint =" -> 2
+hp "3.5 nint =" -> 4
+```
+
+#### rnd
+<!-- topics: rnd round rounding -->
+
+Rounds x to the decimal places set by `fix`, so that the value is what the
+display shows. A value exactly halfway goes away from zero. On a complex
+number it rounds both parts, and on a matrix every element.
+
+```
+hp "fix2 3.49825 rnd fix6 =" -> 3.500000
+hp "fix2 1.005 rnd fix6 =" -> 1.010000
+hp "fix0 -2.5 rnd fix6 =" -> -3.000000
+hp "fix1 [1.25 2.34] rnd fix3 =" -> [ [1.300 2.300] ]
+```
+
+#### floor
+<!-- topics: floor -->
+
+The whole number at or below x.
+
+```
+hp "2.5 floor =" -> 2
+hp "-2.5 floor =" -> -3
+hp "[[-1.5 2.5]] floor =" -> [ [-2 2] ]
+```
+
+#### ceil
+<!-- topics: ceil ceiling -->
+
+The whole number at or above x.
+
+```
+hp "2.5 ceil =" -> 3
+hp "-2.5 ceil =" -> -2
 ```
 
 #### split
 <!-- topics: split -->
 
-Splits x into its integer part (in `x`) and its fractional part (in `y`).
+Splits x into its integer part (in `x`) and its fractional part (in `y`). It
+needs a real value.
 
 ```
 $ hp -v
 :: 7.5 split
 y: 0.500000
-x: 7.000000
+x: 7
 :: q
 ```
 
 ## Constants
 <!-- topics: constants const -->
+<!-- commands: pi π e g G c two_pi pi_over_2 i -->
 
 A constant's name pushes its value.
 
 | Name | Value |
 |---|---|
-| `pi` | π = 3.14159… |
+| `pi` or `π` | π = 3.14159… |
 | `two_pi` | 2π |
 | `pi_over_2` | π/2 |
 | `e` | e = 2.71828… |
+| `i` | the square root of −1 (see [Entering complex numbers](#entering-complex-numbers)) |
 | `g` | standard gravity, 9.80665 m/s² |
 | `G` | the gravitational constant, 6.67430 × 10⁻¹¹ m³/(kg·s²) |
 | `c` | the speed of light, 299 792 458 m/s |
 
 ```
 hp "pi =" -> 3.141593
+hp "2 π * =" -> 6.283185
 hp "2 g * =" -> 19.613300
 ```
 
-In complex mode a constant can also stand for either part of a complex
-number: `(pi,1)`.
+A constant can also stand for either part of a complex
+number: `pi+i`, `(pi,1)`.
 
 ## Display
 <!-- topics: display format fix -->
 
 ### Decimal places
 <!-- topics: places decimals dp -->
+<!-- commands: fix# -->
 
 `fix0` … `fix9` set the number of decimal places shown; the default is 6. The
-value kept is not rounded, only the display.
+value kept is not rounded, only the display. A value exactly halfway goes
+away from zero, and it is the decimal digits that are rounded, so 1.005 shows
+as 1.01 although the binary number behind it is a little less. `rnd` rounds
+the value itself: see [rnd](#rnd). Until a `fix` is given a whole number is shown
+without decimal places: see [Whole numbers](#whole-numbers).
 
 ```
 hp "fix2 2 3 / =" -> 0.67
 hp "fix9 2 3 / =" -> 0.666666667
 hp "fix0 2.5 =" -> 3
+hp "fix2 1.005 =" -> 1.01
 ```
 
 At `fix0` numbers below 10⁷ are rounded to whole numbers, so 0.3 shows as 0;
@@ -773,6 +918,36 @@ larger ones are shown in engineering notation without a decimal point.
 
 ```
 hp "fix0 1e20 =" -> 100E+18
+```
+
+### Whole numbers
+<!-- topics: ints noints integers whole -->
+
+A whole number is shown without decimal places, so 2 3 + is `5` and not
+`5.000000`. Other values have the decimal places:
+
+```
+hp "2 3 + =" -> 5
+hp "2 3 / =" -> 0.666667
+hp "0.1 0.2 + 10 * =" -> 3
+```
+
+A number counts as whole when it differs from one by no more than rounding
+could account for (1 part in 10¹⁴), and it is below 10⁷, where engineering
+notation takes over. Each part of a complex number and each element of a
+matrix is looked at on its own: `2.500000+3i`, `[ [1 0.500000] ]`.
+
+Asking for decimal places turns this off: after any `fix` every number
+shows that many places. `ints` turns it on again and `noints` off, neither
+changing the places. [Finance mode](#finance) turns it off too, since an
+amount is written 5.00; `nofin` does not turn it back on, so type `ints`
+after it if you want whole numbers again.
+
+```
+hp "fix2 2 3 + =" -> 5.00
+hp "fix2 ints 2 3 + =" -> 5
+hp "fix2 ints 2 3 / =" -> 0.67
+hp "noints 2 3 + =" -> 5.000000
 ```
 
 ### Large and small numbers
@@ -785,7 +960,7 @@ exponent that is a multiple of 3, so that it reads as a unit prefix (E+06
 mega, E-09 nano). Beyond 10⁹⁹ the exponent has three digits.
 
 ```
-hp "1234567 =" -> 1234567.000000
+hp "1234567 =" -> 1234567
 hp "123456789 =" -> 123.456789E+06
 hp "2e-7 =" -> 200.000000E-09
 hp "fix2 0.001 =" -> 1.00E-03
@@ -794,13 +969,18 @@ hp "170 ! =" -> 7.257416E+306
 
 ### Verbose and terse
 <!-- topics: verbose terse -->
+<!-- commands: mV mT -->
 
-`terse` (the default) shows only `x` after each line; `verbose` shows the
+`terse` (or `mT`, the default) shows only `x` after each line; `verbose` (or
+`mV`) shows the
 whole stack. `ss` shows the whole stack once. The `-v` option starts hp in
-verbose mode.
+verbose mode. Both show every part of a complex number that is not exactly
+zero, where terse leaves out a part too small to matter (see
+[How complex numbers are shown](#how-complex-numbers-are-shown)).
 
 ## Memories
 <!-- topics: memories memory mem index indirect -->
+<!-- commands: st# sw# rc# cl# m#+ m#- m#* m#/ msh -->
 
 There are ten memories, `0` to `9`, each holding one value (real or
 complex), and an eleventh, the index memory `i`. In the commands, n is the
@@ -819,20 +999,21 @@ memory's digit, or `i`, or `(i)` (see [The index memory](#the-index-memory)).
 | `msh` | show all the memories |
 
 ```
-hp "12 st0 rc0 rc0 + =" -> 24.000000
-hp "10 st2 4 m2+ rc2 =" -> 14.000000
+hp "12 st0 rc0 rc0 + =" -> 24
+hp "10 st2 4 m2+ rc2 =" -> 14
 ```
 
 `cla` clears the memories along with the stack.
 
 ### The index memory
 <!-- topics: index indirect sti rci i -->
+<!-- commands: swi cli mi+ mi- mi* mi/ st(i) rc(i) sw(i) cl(i) m(i)+ m(i)- m(i)* m(i)/ -->
 
 The index memory `i` is used like any other, with `i` in place of the
 digit: `sti`, `rci`, `swi`, `cli`, `mi+`, `mi-`, `mi*`, `mi/`.
 
 ```
-hp "3 sti 2 mi+ rci =" -> 5.000000
+hp "3 sti 2 mi+ rci =" -> 5
 ```
 
 Its purpose is to choose another memory by number. With `(i)` in place of
@@ -840,8 +1021,8 @@ the digit a command works on the memory whose number is in `i`: `st(i)`,
 `rc(i)`, `sw(i)`, `cl(i)`, `m(i)+`, `m(i)-`, `m(i)*`, `m(i)/`.
 
 ```
-hp "5 sti 7 st(i) rc5 =" -> 7.000000
-hp "2 sti 10 st2 4 m(i)+ rc(i) =" -> 14.000000
+hp "5 sti 7 st(i) rc5 =" -> 7
+hp "2 sti 10 st2 4 m(i)+ rc(i) =" -> 14
 ```
 
 The number is the whole part of `i` (of its real part), so `2.9` chooses
@@ -849,10 +1030,10 @@ memory 2. It has to be 0 to 9:
 
 ```
 $ hp
-0.000000
+0
 :: 12 sti rc(i)
 rc(i) ??? no memory 12
-12.000000
+12
 :: q
 ```
 
@@ -866,55 +1047,139 @@ and `dse(i)` count in these memories (see [Counters](#counters)).
 
 ### Complex mode
 <!-- topics: mode -->
+<!-- commands: complex real mC mR -->
 
-`complex` switches to complex mode and `real` back (the `-c` option starts in
-complex mode). In complex mode every value is shown as a pair `(re,im)`.
-
-hp does its arithmetic on complex numbers in both modes. Real mode shows only
-the real part, so a result that has an imaginary part, such as the square
-root of −4, shows just that real part. Typed on a line of its own, such a
-result says so; the imaginary part is kept, and switching to complex mode
-shows the whole value:
+hp does its arithmetic on complex numbers in both modes, and shows a complex
+value in both: the square root of −4 is `2i` whichever mode is on.
 
 ```
-$ hp
-0.000000
-:: -4 sqrt
-sqrt gives (0.000000,2.000000): complex, real mode shows the real part
-0.000000
-:: complex
-(0.000000,2.000000)
-:: q
+hp "-4 sqrt =" -> 2i
+hp -c "-4 sqrt =" -> 2i
 ```
 
+`complex` (or `mC`) switches to complex mode and `real` (or `mR`) back (the
+`-c` option starts in
+complex mode). The mode changes how some commands behave, not what is shown.
+In complex mode:
+
+- the trigonometric functions work in radians;
+- a number entered in [polar form](#polar-form) stays in polar form;
+- a root taken with `^/x` is the principal one, so `-8 3 ^/x` is
+  `1+1.732051i` where real mode gives −2 (`cbrt` gives −2 in both modes);
+- `||` takes one value and gives its modulus (in real mode it is the
+  [hypotenuse](#hypotenuse) of y and x).
+
+Whether a complex result is allowed at all is a separate choice: see
+[Real results only](#real-results-only).
+
+### How complex numbers are shown
+<!-- topics: shown display -->
+
+A complex number is shown as it is typed, `a+bi` with no spaces, so a result
+can be typed back in. Only what is needed is shown:
+
+- a part too small to matter beside the other is left out, so a real result
+  is a plain number and a purely imaginary one is `2i`;
+- a 1 in front of `i` is left out: `i`, `-i`, `1+i`.
+
 ```
-hp "-4 sqrt complex =" -> (0.000000,2.000000)
+hp "3+4i 2 * =" -> 6+8i
+hp "1+i 1-i * =" -> 2
+hp "i 3 * =" -> 3i
 ```
+
+A part is too small to matter when adding it to the other would not change
+it (it is below 10⁻¹⁴ of the other), or when it is below 10⁻¹⁴ itself. Such a
+part is the residue of rounding far more often than it is meant. `verbose`
+leaves out only a part that is exactly zero, so it shows what is there:
+
+```
+hp "1+1e-17i =" -> 1
+hp -v "1+1e-17i =" -> x: 1+10.000000E-18i
+```
+
+Each part is shown as any number is: see [Display](#display).
+
+### Real results only
+<!-- topics: cres rres results -->
+
+A function of real numbers can have a complex result: the square root of
+−4, the logarithm of −1, `asin` of 2. hp gives it. `rres` makes hp refuse
+it instead, as a calculator that knows only real numbers would, and `cres`
+allows it again:
+
+```
+hp "-4 sqrt =" -> 2i
+hp "rres 4 sqrt =" -> 2
+hp "rres cres -4 sqrt =" -> 2i
+```
+
+Under `rres` the answer to `-4 sqrt` is `sqrt ??? complex result`, and −4
+stays in x. Only a complex result from real values is refused. A complex
+number can still be typed, and a calculation that starts from one goes on
+as usual:
+
+```
+hp "rres 3+4i sqrt =" -> 2+i
+hp "rres 2i sq =" -> -4
+```
+
+`rres` covers matrices as it does numbers: see
+[Eigenvalues](#eigenvalues) and [Functions of a matrix](#functions-of-a-matrix).
+It has no effect in complex mode. In real mode [`?`](#status-and-help) shows
+`rres` while it is on.
 
 ### Entering complex numbers
 <!-- topics: entering literals input -->
 
-In complex mode, write a complex number as `(re,im)`, with no spaces. Either
-part may be a constant. A plain number is a complex number with no imaginary
-part.
+Write a complex number as `a+bi`, with no spaces: `1+2i`, `3-4i`, `2i`. On
+its own `i` is the square root of −1, so `1+i` and `-i` need no figure 1.
+Either part may be a constant. A plain number is a complex number with no
+imaginary part.
 
 ```
-hp -c "(1,2) (3,4) * =" -> (-5.000000,10.000000)
-hp -c "(pi,1) =" -> (3.141593,1.000000)
+hp -c "1+2i 3+4i * =" -> -5+10i
+hp -c "i sq =" -> -1
+hp -c "pi+i =" -> 3.141593+i
 ```
 
-In decimal-comma mode the separator is `;` instead: `(1,5;2)`.
+A sign that follows the `e` of an exponent belongs to the exponent: `1e+2i`
+is 100i, and 1 + 2i with an exponent on the real part is `1e0+2i`.
+
+The pair `(re,im)` means the same and is still read:
+
+```
+hp -c "(1,2) (3,4) * =" -> -5+10i
+hp -c "(pi,1) =" -> 3.141593+i
+```
+
+In decimal-comma mode write `1,5+2i`; in a pair the separator is `;`
+instead: `(1,5;2)`.
+
+Complex numbers can be entered in real mode too:
+
+```
+hp "1+i 1-i * =" -> 2
+hp "3+4i abs =" -> 5
+```
 
 ### Polar form
 <!-- topics: polar -->
 
-`(r,θ)p` enters a number in polar form, modulus r and angle θ, with θ in the
-current angle unit. A value entered in polar form is shown in polar form,
-marked `p`, and a result is polar if either operand was.
+`r∠θ` enters a number in polar form, modulus r and angle θ, with θ in the
+current angle unit; `(r,θ)p` means the same. Where `∠` is awkward to type,
+`<` stands for it: `2<30`. A value entered in polar form is shown in polar
+form, as `r∠θ` with both parts always, and a result is polar if either operand
+was. In real mode a number typed in polar form is converted to cartesian at
+once, but `to_pol` makes a polar value there as well, and it is then worked
+on just as in complex mode.
 
 ```
-hp -c "(1,90)p =" -> (1.000000,90.000000) p
-hp -c "(1,90)p 1 + =" -> (1.414214,45.000000) p
+hp -c "1∠90 =" -> 1∠90
+hp -c "1<90 =" -> 1∠90
+hp -c "(1,90)p =" -> 1∠90
+hp -c "(1,90)p 1 + =" -> 1.414214∠45
+hp "2∠90 im =" -> 2
 ```
 
 `to_pol` converts x to polar form and `to_cart` back to cartesian. Changing
@@ -922,47 +1187,77 @@ between degrees and radians converts the angles of polar values on the stack
 and in the memories.
 
 ```
-hp -c "(3,4) to_pol =" -> (5.000000,53.130102) p
-hp -c "radians (1,pi_over_2)p ^ * degrees =" -> (1.000000,180.000000) p
+hp -c "(3,4) to_pol =" -> 5∠53.130102
+hp "3+4i to_pol =" -> 5∠53.130102
+hp "3+4i to_pol 2 * =" -> 10∠53.130102
+hp "3+4i to_pol to_cart =" -> 3+4i
+hp -c "radians (1,pi_over_2)p ^ * degrees =" -> 1∠180
 ```
 
 ### Complex commands
 <!-- topics: commands cmds -->
+<!-- commands: ri _ re im arg to_pol to_cart -->
 
-These act only in complex mode; in real mode they leave x unchanged.
+These work on x in either mode.
 
 | Command | Effect |
 |---|---|
-| `_` | complex conjugate: (a,b) becomes (a,−b) |
+| `_` | complex conjugate: a+bi becomes a−bi |
 | `ri` | swap the real and imaginary parts |
 | `to_pol` | to polar form |
 | `to_cart` | to cartesian form |
 
-`||` gives the modulus; see [Hypotenuse](#hypotenuse).
+`abs` gives the modulus in either mode, and so does `||` in complex mode; see
+[Hypotenuse](#hypotenuse).
 
 ```
-hp -c "(3,4) _ =" -> (3.000000,-4.000000)
-hp -c "(3,4) ri =" -> (4.000000,3.000000)
+hp -c "(3,4) _ =" -> 3-4i
+hp -c "(3,4) ri =" -> 4+3i
+hp "3+4i _ =" -> 3-4i
+hp "3 ri =" -> 3i
+```
+
+`re`, `im` and `arg` take a number apart:
+
+| Command | Effect |
+|---|---|
+| `re` | the real part |
+| `im` | the imaginary part |
+| `arg` | the angle, in the current angle unit, from −180 to 180 degrees (−π to π) |
+
+The result is a real number; on a matrix they act on every element. In real
+mode `arg` of a negative
+number is 180 degrees. `arg` of 0 is 0.
+
+```
+hp -c "(3,4) re =" -> 3
+hp -c "(3,4) im =" -> 4
+hp -c "(3,4) arg =" -> 53.130102
+hp "-1 sqrt im =" -> 1
+hp "-5 arg =" -> 180
 ```
 
 ## Angles
 <!-- topics: angles angle degrees radians -->
+<!-- commands: deg rad -->
 
 `degrees` (the default) and `radians` set the angle unit for the
 trigonometric functions in real mode and for polar complex numbers. `deg`,
 `rad`, `DEG` and `RAD` are accepted too.
+An angle can be typed in the other unit, or in degrees, minutes and
+seconds: see [angle units](#angle-units).
 
 ```
-hp "90 sin =" -> 1.000000
-hp "radians pi_over_2 sin =" -> 1.000000
+hp "90 sin =" -> 1
+hp "radians pi_over_2 sin =" -> 1
 ```
 
 In complex mode `sin`, `cos` and the rest always take and give radians;
 the angle unit then applies only to polar numbers.
 
 In real mode with `degrees`, a complex result of an inverse function is a
-complex angle in degrees in both parts: `2 asin` is (90, 75.456129), which is
-asin 2 = (1.570796, 1.316958) radians. `sin` converts both parts back, so
+complex angle in degrees in both parts: `2 asin` is `90+75.456129i`, which is
+asin 2 = `1.570796+1.316958i` radians. `sin` converts both parts back, so
 `2 asin sin` gives 2.
 
 ## Statistics
@@ -970,22 +1265,31 @@ asin 2 = (1.570796, 1.316958) radians. `sin` converts both parts back, so
 
 ### Entering data
 <!-- topics: entering data input -->
+<!-- commands: { } -->
 
 `{` starts a list of data and `}` ends it. In between, each token is either a
 number (a list of x values) or a pair `x,y` (a list of points, for
 regression); a list must be all one or the other. When the list ends hp
-prints a summary.
+shows a table of results: what each is, the name to type for it, and its
+value. Only plain numbers go in a list: a constant such as `pi` is an error
+there, and the list carries on without it. A list with nothing in it gives
+`empty set { } -- no statistics`.
 
 ```
 $ hp
-0.000000
+0
 :: { 1 2 3 4 }
-    count n -> 4
-    mean ux -> 2.500000
-  stddev sx -> 1.118034
-  median mx -> 2.500000
-lower_q lqx -> 1.500000
-upper_q uqx -> 3.500000
+ n = 4                   x
+ mean         ux  2.500000
+ s.d.         sx  1.290994
+ pop s.d.     px  1.118034
+ sum        sumx        10
+ sum sq    sumx2        30
+ min        minx         1
+ lower q     lqx  1.500000
+ median       mx  2.500000
+ upper q     uqx  3.500000
+ max        maxx         4
 :: ux
 2.500000
 :: q
@@ -995,59 +1299,148 @@ A list can be spread over several lines; until the `}`, hp prints the
 number of values so far after each line. In decimal-comma mode a pair is
 written `x;y`.
 
-A second `{` straight after the first starts a [matrix](#matrices) instead.
+In an expression the table is shown only when nothing follows the list. With
+something after the `}` hp shows just the answer, as for any expression:
+
+```
+hp "{ 1 2 3 4 } sx =" -> 1.290994
+hp "{ 1 2 3 4 } sumx 4 / =" -> 2.500000
+```
+
+A [matrix](#matrices) is entered with square brackets, as `[ [1 2] [3 4] ]`.
 
 ### Results
 <!-- topics: results names -->
+<!-- commands: n ux sx px sumx sumx2 minx lqx mx uqx maxx uy sy py sumy sumy2 miny lqy my uqy maxy -->
 
-The results are kept under these names, and typing a name pushes its value
-(in real mode):
+The results are kept under these names until the next list, and typing a
+name pushes its value (in real mode). For a list of points each has an x and
+a y form: `ux` and `uy`, `sumx2` and `sumy2`.
 
 | Name | Meaning |
 |---|---|
 | `n` | the number of values |
-| `ux`, `uy` | the mean |
-| `sx`, `sy` | the standard deviation (of the population: divided by n) |
-| `mx`, `my` | the median |
-| `lqx`, `lqy` | the lower quartile |
-| `uqx`, `uqy` | the upper quartile |
-| `a`, `b` | the regression line y = ax + b |
-| `cov` | the covariance |
-| `corr` | the correlation coefficient |
+| `ux` | the mean |
+| `sx` | the standard deviation as an estimate from a sample: divided by n - 1 |
+| `px` | the standard deviation of a whole population: divided by n |
+| `sumx` | the sum |
+| `sumx2` | the sum of the squares |
+| `minx`, `maxx` | the smallest and the largest |
+| `lqx`, `mx`, `uqx` | the lower quartile, the median and the upper quartile |
 
 The quartiles are the medians of the lower and upper halves of the sorted
-values.
+values. One value has no estimate of its spread: the table shows `-` for
+`sx` and the name is not set.
 
-### Regression
-<!-- topics: regression pairs -->
+```
+hp "{ 2 4 4 4 5 5 7 9 } px =" -> 2
+hp "{ 2 4 4 4 5 5 7 9 } sx =" -> 2.138090
+hp "{ 2 4 4 4 5 5 7 9 } sumx2 =" -> 232
+```
 
-A list of points also gets the least-squares line y = ax + b, the covariance
-and the correlation:
+### A running total
+<!-- topics: total totals running sum adding bill cls stat -->
+<!-- commands: S Σ -->
+
+`S` (or `Σ`) takes x off the stack and adds it to the data, as if it had
+been one more value in the list. At the prompt hp answers with the count and
+the total so far, which makes it the way to add up a long list such as a
+bill:
 
 ```
 $ hp
-0.000000
-:: { 1,2 2,4 3,6.5 }
-    count n        -> 3
-    means ux , uy  -> 2.000000 , 4.166667
-  stddevs sx , sy  -> 0.816497 , 1.840894
-  medians mx , my  -> 2.000000 , 4.000000
-lower_qs lqx , lqy -> 1.500000 , 3.000000
-upper_qs uqx , uqy -> 2.500000 , 5.250000
+0
+:: cls
+0
+:: 2.49 S
+n = 1  sumx = 2.490000
+0
+:: 12.0 S
+n = 2  sumx = 14.490000
+0
+:: undo
+n = 1  sumx = 2.490000
+12
+:: drop 1.20 S
+n = 2  sumx = 3.690000
+0
+:: 0.85 S
+n = 3  sumx = 4.540000
+0
+:: sumx
+4.540000
+:: q
+```
 
-Regression:  y = ax + b
-   gradient a      ->2.250000
-  intercept b      -> -0.333333
- covariance cov    -> 1.500000
-correlation corr   -> 0.997949
+Every result is kept up to date, so `ux` is the average so far and `n` the
+count. In an expression nothing is shown until the end:
+
+```
+hp "2.49 S 1.20 S 0.85 S sumx =" -> 4.540000
+hp "{ 1 2 3 } 4 S ux =" -> 2.500000
+```
+
+| Command | Effect |
+|---|---|
+| `S` | add x to the data and drop it (rounded first in [finance mode](#finance)) |
+| `undo` | take back the last value added, and show the count and total (see [Undo](#undo)) |
+| `cls` | clear the data, to start a new total |
+| `stat` | show the table of results for the data as they are |
+
+When the data are a list of points, `S` adds the point whose x is in x and
+whose y is in y.
+
+### Regression
+<!-- topics: regression pairs fit -->
+<!-- commands: fit a b corr r2 cov sumxy -->
+
+A list of points also gets the least-squares line y = ax + b:
+
+```
+$ hp
+0
+:: { 1,2 2,4 3,6.5 }
+ n = 3                          x          y
+ mean            ux uy          2   4.166667
+ s.d.            sx sy          1   2.254625
+ pop s.d.        px py   0.816497   1.840894
+ sum         sumx sumy          6  12.500000
+ sum sq    sumx2 sumy2         14  62.250000
+ min         minx miny          1          2
+ lower q       lqx lqy   1.500000          3
+ median          mx my          2          4
+ upper q       uqx uqy   2.500000   5.250000
+ max         maxx maxy          3   6.500000
+
+ y = a x + b
+ a       2.250000
+ b      -0.333333
+ corr    0.997949
+ r2      0.995902
+ cov     2.250000
+ sumxy  29.500000
 :: a
 2.250000
 :: q
 ```
 
-When every x is the same there is no line, and hp says `Regression: x is
-constant -- no fit`. When every y is the same the line is flat (a = 0) and
-the correlation is undefined, so `corr` is not set.
+| Name | Meaning |
+|---|---|
+| `a`, `b` | the line y = ax + b |
+| `corr` | the correlation coefficient |
+| `r2` | its square |
+| `cov` | the covariance, divided by n - 1 as `sx` is |
+| `sumxy` | the sum of the products xy |
+
+`fit` takes x and gives the y on the line, ax + b:
+
+```
+hp "{ 1,2 2,4 3,6.5 } 4 fit =" -> 8.666667
+```
+
+When every x is the same there is no line, and the table says `no line: x is
+constant`. When every y is the same the line is flat (a = 0) and the
+correlation is undefined, so `corr` and `r2` are not set.
 
 ## Matrices
 <!-- topics: matrices matrix vectors vector -->
@@ -1059,19 +1452,22 @@ A matrix can be entered, shown, moved about, stored, transposed, added,
 subtracted, multiplied and inverted; equations can be solved with one, and
 its determinant found. The powers, roots, exponentials, logarithms and the
 trigonometric and hyperbolic functions work on a square matrix too: see
-[Functions of a matrix](#functions-of-a-matrix). The other functions of a
-number (`gamma`, `int`, `%` and the rest) refuse a matrix, with
-`gamma ??? not for a matrix`.
+[Functions of a matrix](#functions-of-a-matrix). The [rounding](#rounding)
+commands, `abs`, `re`, `im` and `arg` work on every element. The other
+functions of a number (`gamma`, `!`, `%`, `mod`, `atan2` and the rest)
+refuse a matrix, with `gamma ??? not for a matrix`, and so does arithmetic
+on a memory (`m1+`).
 
 ### Entering a matrix
 <!-- topics: entering matrix brackets rows -->
+<!-- commands: [ ] -->
 
 A matrix is typed row by row, each row in square brackets and the whole in
 square brackets:
 
 ```
-hp "[ [1 2] [3 4] ] =" -> [ [1.000000 2.000000] [3.000000 4.000000] ]
-hp "[[1 2][3 4]] =" -> [ [1.000000 2.000000] [3.000000 4.000000] ]
+hp "[ [1 2] [3 4] ] =" -> [ [1 2] [3 4] ]
+hp "[[1 2][3 4]] =" -> [ [1 2] [3 4] ]
 ```
 
 That is the matrix with rows 1 2 and 3 4. hp shows a matrix on one line, in
@@ -1082,11 +1478,11 @@ setting. An element is a number or a constant:
 hp "fix2 [[1 pi][e 2]] =" -> [ [1.00 3.14] [2.72 2.00] ]
 ```
 
-In [complex mode](#complex-mode) an element can also be a complex number,
-`(re,im)`, and every element is shown as one:
+An element can also be a complex number, `a+bi` or `(re,im)`. Each element
+is shown as a number on its own would be:
 
 ```
-hp -c "[[1 (0,1)]] =" -> [ [(1.000000,0.000000) (0.000000,1.000000)] ]
+hp "[[1 i]] =" -> [ [1 i] ]
 ```
 
 A vector is a matrix of one row or of one column. A single row needs no
@@ -1106,15 +1502,19 @@ and the rest of it on the line is passed over:
 
 ```
 $ hp
-0.000000
+0
 :: [[1 2][3]] 7
 ] ??? ragged matrix
-7.000000
+7
 :: [[1 2][3 x]]
 x ??? not a number
-7.000000
+7
 :: q
 ```
+
+The other mistakes in the brackets are reported the same way:
+`] ??? empty row`, `] ??? empty matrix`, `3 ??? outside a row` (a number
+between two rows) and `[ ??? inside a row`.
 
 A matrix can be spread over several lines; until it is closed, hp prints
 the number of rows so far after each line (for a single row, the number of
@@ -1129,14 +1529,17 @@ its elements).
 | `zero` | a matrix of zeros, with its rows in y and its columns in x |
 
 ```
-hp "2 idn =" -> [ [1.000000 0.000000] [0.000000 1.000000] ]
+hp "2 idn =" -> [ [1 0] [0 1] ]
 hp "fix0 2 3 zero =" -> [ [0 0 0] [0 0 0] ]
 ```
 
-A size is a whole number from 1 to 1000.
+A size is a whole number from 1 to 32. That is the most rows or columns any
+matrix can have: one typed with more is refused, `33 ??? more than 32
+columns` or `[ ??? more than 32 rows`.
 
 ### Matrix commands
 <!-- topics: transpose dim -->
+<!-- commands: T H † -->
 
 | Command | Effect |
 |---|---|
@@ -1147,8 +1550,8 @@ A size is a whole number from 1 to 1000.
 ```
 hp "fix0 [[1 2 3][4 5 6]] T =" -> [ [1 4] [2 5] [3 6] ]
 hp "fix0 [[1 2 3]] T =" -> [ [1] [2] [3] ]
-hp "[[1 2 3][4 5 6]] dim =" -> 3.000000
-hp "[[1 2 3][4 5 6]] dim drop =" -> 2.000000
+hp "[[1 2 3][4 5 6]] dim =" -> 3
+hp "[[1 2 3][4 5 6]] dim drop =" -> 2
 ```
 
 The second example is how a column vector is typed. `T` and `dim` need a
@@ -1201,17 +1604,17 @@ step. For a matrix of real numbers it is the transpose; a number in x is
 conjugated, as by `_`.
 
 ```
-hp -c "fix0 [[1 (0,1)]] † =" -> [ [(1,0)] [(0,-1)] ]
-hp -c "fix0 [[1 (0,1)]] H =" -> [ [(1,0)] [(0,-1)] ]
+hp -c "fix0 [[1 (0,1)]] † =" -> [ [1] [-i] ]
+hp -c "fix0 [[1 (0,1)]] H =" -> [ [1] [-i] ]
 hp "fix0 [[1 2][3 4]] H =" -> [ [1 3] [2 4] ]
-hp -c "fix0 (3,4) † =" -> (3,-4)
+hp -c "fix0 (3,4) † =" -> 3-4i
 ```
 
 What cannot be done is refused, and the stack is left as it was:
 
 ```
 $ hp
-0.000000
+0
 :: fix0 [[1 2]] [[1 2 3]] +
 + ??? matrices differ in shape
 [ [1 2 3] ]
@@ -1461,16 +1864,17 @@ The last line puts the matrix back together as `V` times `D` times the
 inverse of `V`.
 
 A matrix of real numbers can have complex eigenvalues: a turn through a
-right angle has `i` and `-i`. They are given in complex mode, as a pair
-with the positive imaginary part first, and refused outside it, where
-only their real parts could be shown:
+right angle has `i` and `-i`, and a system that oscillates has an imaginary
+pair whose size is its frequency. They are given with the positive
+imaginary part first:
 
 ```
-hp -c "fix4 [[0 1][-1 0]] ev =" -> [ [(0.0000,1.0000)] [(0.0000,-1.0000)] ]
+hp "[[0 1][-1 0]] ev =" -> [ [i] [-i] ]
+hp "[[0 1][-4 0]] ev =" -> [ [2i] [-2i] ]
 ```
 
-Outside complex mode the answer is `ev ??? needs complex mode`, and the
-matrix is left in x.
+Under [`rres`](#real-results-only) the answer is `ev ??? complex result`,
+and the matrix is left in x.
 
 A symmetric matrix (equal to its transpose, or for complex numbers to the
 conjugate of its transpose) always has real eigenvalues, and its
@@ -1547,15 +1951,15 @@ sets four limits:
   refused: `ln ??? singular matrix`. Such a matrix does have a square
   root.
 - A matrix of real numbers with a negative eigenvalue has a complex root
-  and logarithm, as -4 has. They are given in
-  [complex mode](#complex-mode) and refused outside it:
-  `sqrt ??? needs complex mode`. So has an inverse function outside its
-  real range: `asin` with an eigenvalue over 1.
+  and logarithm, as -4 has. So has an inverse function outside its real
+  range: `asin` with an eigenvalue over 1. Under
+  [`rres`](#real-results-only) they are refused:
+  `sqrt ??? complex result`.
 - A function with no value at an eigenvalue is refused: `cot` with a zero
   eigenvalue gives `cot ??? not finite at an eigenvalue`.
 
 ```
-hp -c "fix4 [[1 2][3 4]] sqrt =" -> [ [(0.5537,0.4644) (0.8070,-0.2124)] [(1.2104,-0.3186) (1.7641,0.1458)] ]
+hp "fix4 [[1 2][3 4]] sqrt =" -> [ [0.5537+0.4644i 0.8070-0.2124i] [1.2104-0.3186i 1.7641+0.1458i] ]
 ```
 
 The root and the logarithm given are the principal ones, as for a number;
@@ -1570,14 +1974,16 @@ refusal.
 hp converts imperial units to metric. The stack holds plain numbers; a
 conversion gives the metric value, and the unit is not kept with it. Lengths
 go to metres, masses to kilograms and volumes to litres unless you
-[choose another metric unit](#choosing-the-metric-unit).
+[choose another metric unit](#choosing-the-metric-unit). A single value can
+also go [the other way](#metric-to-imperial), from metric to imperial.
 
 ### The units
 <!-- topics: list table -->
+<!-- commands: in ft yd mi oz lb st floz pt gal acre degF °F " ' '' -->
 
 | Unit | Name | Converts to |
 |---|---|---|
-| inch | `in` or `"` | m |
+| inch | `in`, `"` or `''` | m |
 | foot | `ft` or `'` | m |
 | yard | `yd` | m |
 | mile | `mi` | m |
@@ -1604,6 +2010,8 @@ hp "72 in =" -> 1.828800
 hp "100 degF =" -> 37.777778
 ```
 
+The number is the real part of x; an imaginary part is left as it is.
+
 ### Quantities
 <!-- topics: quantities quantity literal -->
 
@@ -1615,19 +2023,27 @@ the way it is usually written:
 hp "5ft =" -> 1.524000
 hp "5'11\" =" -> 1.803400
 hp "7st5lb =" -> 46.720014
-hp "98.6°F =" -> 37.000000
+hp "98.6°F =" -> 37
 ```
 
 A quantity mixes kinds or repeats a unit only by mistake, so those are
 errors: `5ft3lb ??? mixed units`, `5ft2ft ??? repeated unit`. A sign applies
 to the whole quantity: `-5ft6in` is −1.6764 m. Temperatures cannot be
-combined with anything.
+combined with anything. The number is a plain decimal, with no exponent:
+`1e3mm` is an error.
+
+Two apostrophes are another way to type `"`, which saves escaping it on the
+command line:
+
+```
+hp "5'11'' =" -> 1.803400
+```
 
 Typed on a line of its own, a conversion confirms itself:
 
 ```
 $ hp
-0.000000
+0
 :: 5'11"
 5'11" = 1.803400 m
 1.803400
@@ -1642,9 +2058,11 @@ hp "14st 5'10\" ^2 / =" -> 28.122783
 
 ### Choosing the metric unit
 <!-- topics: to target metric mm cm -->
+<!-- commands: → -> m km g kg mL ml L l ha °C -->
 
 `to` followed by a metric unit makes that the unit its kind converts to,
-for the rest of the session; `→` is the same as `to`:
+for the rest of the session; `→` is the same as `to`, and so is `->`, which
+can be typed on any keyboard and stands for `→` wherever it is used:
 
 | Kind | Metric units |
 |---|---|
@@ -1667,9 +2085,9 @@ shows them too:
 
 ```
 $ hp
-0.000000
+0
 :: to cm
-0.000000
+0
 :: 9.4"
 9.4" = 23.876000 cm
 23.876000
@@ -1693,6 +2111,91 @@ hp "to mm 9.4\"m =" -> 0.238760
 A metric unit of the wrong kind is an error: `9.4"kg ??? mixed units`, and
 `to ft ??? unknown unit`, since `to` takes only metric units.
 
+### Metric to imperial
+<!-- topics: reverse feet stone fahrenheit -->
+
+The unit written after a quantity can be any unit of the same kind, and the
+quantity itself can be metric, so one value converts the other way:
+
+```
+hp "180cm→ft =" -> 5.905512
+hp "180cm->ft =" -> 5.905512
+hp "70kg→st =" -> 11.023113
+hp "20°C→°F =" -> 68
+hp "2ha→acre =" -> 4.942108
+hp "1500mm→m =" -> 1.500000
+```
+
+The arrow may be left out, as `180cmft`; where that could be read two ways
+the longer first unit is taken, so `5mmm` is 5 mm in metres. The result is a
+plain number: 5.905512 feet, not feet and inches.
+
+A metric quantity with no unit after it goes to the metric unit chosen for
+its kind, so it can be mixed with imperial ones in a calculation:
+
+```
+hp "180cm =" -> 1.800000
+hp "1m80cm 5'11\" - =" -> -0.003400
+```
+
+To convert x, write both units with the arrow between them. x is taken to be
+in the first:
+
+```
+hp "1.8034 m→ft =" -> 5.916667
+hp "37 °C→°F =" -> 98.600000
+```
+
+A metric unit on its own is not a command, because `g` and `m` already mean
+other things, and `to` still takes only metric units, so a calculation such
+as the body-mass index above always works in metric.
+
+### Angle units
+<!-- topics: dms arc minutes seconds -->
+<!-- commands: ° -->
+
+Angles convert in the same way. The units are `deg` (or `°`) and `rad`, with
+`'` for minutes and `"` (or `''`) for seconds of arc:
+
+```
+hp "1deg→rad =" -> 0.017453
+hp "1rad->deg =" -> 57.295780
+hp "180 deg→rad =" -> 3.141593
+hp "1deg→' =" -> 60
+```
+
+An angle in degrees, minutes and seconds is written as one quantity. The
+result is a plain number of degrees, and a sign applies to the whole angle:
+
+```
+hp "12deg30'15'' =" -> 12.504167
+hp "12°30'15\" =" -> 12.504167
+hp "-12deg30' =" -> -12.500000
+hp "30deg30' sin =" -> 0.507538
+```
+
+With no unit after it an angle is given in the current
+[angle mode](#angles), so it can go straight into a trigonometric function
+in either mode:
+
+```
+hp "90deg =" -> 90
+hp "radians 90deg =" -> 1.570796
+hp "radians 90deg sin =" -> 1
+```
+
+`'` and `"` are minutes and seconds only after an angle unit, or when the
+unit after the arrow is an angle; otherwise they are feet and inches:
+
+```
+hp "30'→deg =" -> 0.500000
+hp "30' =" -> 9.144000
+```
+
+`deg` and `rad` on their own still set the angle mode, so to convert x write
+both units with the arrow, as for a metric unit. There is no `to rad`: the
+angle mode is the choice of unit.
+
 ## Programs
 <!-- topics: programs program prgm programming -->
 
@@ -1700,14 +2203,15 @@ A program is a list of tokens kept to be applied later, as often as wanted.
 It is recorded by typing it, between `prgm` and `prgm`:
 
 ```
-hp "prgm lbl hyp sq xy sq + sqrt rtn prgm 3 4 hyp =" -> 5.000000
+hp "prgm lbl .hyp sq xy sq + sqrt rtn prgm 3 4 .hyp =" -> 5
 ```
 
-`lbl hyp` names the place, the tokens after it are the program, and `rtn`
-ends it. Typing `hyp` then runs it, like any other command.
+`lbl .hyp` names the place, the tokens after it are the program, and `rtn`
+ends it. Typing `.hyp` then runs it, like any other command.
 
 ### Recording
 <!-- topics: recording record -->
+<!-- commands: list clp -->
 
 `prgm` starts recording and `prgm` again ends it. While recording, tokens are
 not applied: each becomes a numbered **step**, added at the end of the
@@ -1716,17 +2220,17 @@ shows the step just recorded:
 
 ```
 $ hp
-0.000000
+0
 :: prgm
 prgm 000
-:: lbl double 2 *
+:: lbl .double 2 *
 prgm 003 *
 :: rtn
 prgm 004 rtn
 :: prgm
-0.000000
-:: 21 double
-42.000000
+0
+:: 21 .double
+42
 :: q
 ```
 
@@ -1745,26 +2249,29 @@ mistake shows when the program runs.
 ### Labels
 <!-- topics: labels label lbl -->
 
-`lbl name` marks a place in the program. The name is any token but `(i)`,
+`lbl .name` marks a place in the program. A label is a dot and its name, so
+it can never be mistaken for one of hp's own words: `.sq`, `.a` and `.n` are
+all labels, whatever `sq`, `a` and `n` mean. A name without its dot is refused
+(`lbl f ??? a label starts with .`). The name is any token but `(i)`,
 and each name can be used once. A label is only a mark: a program that runs into one
 carries on through it.
 
 ```
-hp "prgm lbl a 1 + lbl b 2 * prgm 3 a =" -> 8.000000
-hp "prgm lbl a 1 + lbl b 2 * prgm 3 b =" -> 6.000000
+hp "prgm lbl .a 1 + lbl .b 2 * prgm 3 .a =" -> 8
+hp "prgm lbl .a 1 + lbl .b 2 * prgm 3 .b =" -> 6
 ```
 
-hp's own commands, numbers, constants and units come first: a label called
-`sq` cannot be run by typing `sq`, only with `gsb sq`.
+A label called `.1` or `.2` can only be reached with `gto` or `gsb`, since
+typed alone `.1` is the number 0.1.
 
 ### Running
 <!-- topics: running run gsb cont -->
 
 | Command | Effect |
 |---|---|
-| name | run the program from `lbl` name |
-| `gsb` name | the same, whatever the name |
-| `gto` name | go to `lbl` name without running |
+| `.name` | run the program from `lbl .name` |
+| `gsb .name` | the same, whatever the name |
+| `gto .name` | go to `lbl .name` without running |
 | `cont` | carry on from the current step |
 | `sst` | apply the current step only |
 | `bst` | go back one step, applying nothing |
@@ -1780,39 +2287,40 @@ step it goes back to.
 
 ```
 $ hp
-0.000000
-:: prgm lbl f 1 2 + rtn prgm
-0.000000
-:: gto f sst sst
-step 001 lbl f
+0
+:: prgm lbl .f 1 2 + rtn prgm
+0
+:: gto .f sst sst
+step 001 lbl .f
 step 002 1
-1.000000
+1
 :: sst sst
 step 003 2
 step 004 +
-3.000000
+3
 :: q
 ```
 
 ### Branches and calls
 <!-- topics: branches calls branch call gto rtn stop subroutines -->
+<!-- commands: pse -->
 
 Inside a program:
 
 | Step | Effect |
 |---|---|
-| `gto` name | carry on from `lbl` name |
-| `gsb` name | call: run from `lbl` name, and come back here at its `rtn` |
-| name | the same call, by the label's name |
-| `solve` name | a root of the function at `lbl` name (see [Solving](#solving)) |
-| `integ` name | its integral (see [Integrating](#integrating)) |
+| `gto .name` | carry on from `lbl .name` |
+| `gsb .name` | call: run from `lbl .name`, and come back here at its `rtn` |
+| `.name` | the same call, by the label's name |
+| `solve .name` | a root of the function at `lbl .name` (see [Solving](#solving)) |
+| `integ .name` | its integral (see [Integrating](#integrating)) |
 | `rtn` | return from a call; with no call pending, end the program |
 | `stop` | stop here; `cont` carries on |
 | `pse` | show the stack, wait a second and carry on |
 
 ```
-hp "prgm lbl abs x<0 -- rtn lbl dist - abs rtn prgm 3 10 dist =" -> 7.000000
-hp "prgm lbl a 1 + stop 10 * rtn prgm 1 a cont =" -> 20.000000
+hp "prgm lbl .abs x<0 -- rtn lbl .dist - .abs rtn prgm 3 10 .dist =" -> 7
+hp "prgm lbl .a 1 + stop 10 * rtn prgm 1 .a cont =" -> 20
 ```
 
 The end of the program is a `rtn`. Calls can be nested 256 deep.
@@ -1821,13 +2329,13 @@ The end of the program is a `rtn`. Calls can be nested 256 deep.
 
 ```
 $ hp
-0.000000
-:: prgm lbl f 1 pse 2 * pse 2 * rtn prgm
-0.000000
-:: f
-1.000000
-2.000000
-4.000000
+0
+:: prgm lbl .f 1 pse 2 * pse 2 * rtn prgm
+0
+:: .f
+1
+2
+4
 :: q
 ```
 
@@ -1835,25 +2343,25 @@ The wait is only for someone watching: at a terminal or in the window `pse`
 pauses for a second, and a line typed during the pause stops the program
 there. In an expression, a script or a pipe there is no wait.
 
-`gto (i)` and `gsb (i)` go to the label whose name is the whole number in
+`gto (i)` and `gsb (i)` go to the label whose name is a dot and the whole number in
 the [index memory](#the-index-memory), so a program can work out where to go
-next. Here `pick` calls label 1, 2 or 3 according to x:
+next. Here `.pick` calls label `.1`, `.2` or `.3` according to x:
 
 ```
-hp "prgm lbl pick sti gsb (i) rtn lbl 1 10 rtn lbl 2 20 rtn lbl 3 30 rtn prgm 2 pick =" -> 20.000000
+hp "prgm lbl .pick sti gsb (i) rtn lbl .1 10 rtn lbl .2 20 rtn lbl .3 30 rtn prgm 2 .pick =" -> 20
 ```
 
 If there is no such label the program stops there:
 
 ```
 $ hp
-0.000000
-:: prgm lbl a gto (i) prgm
-0.000000
-:: 7 sti a
-gto (i) ??? no such label 7
+0
+:: prgm lbl .a gto (i) prgm
+0
+:: 7 sti .a
+gto (i) ??? no such label .7
 stopped at step 002 gto (i)
-7.000000
+7
 :: q
 ```
 
@@ -1861,6 +2369,7 @@ Both also work typed outside a program.
 
 ### Tests
 <!-- topics: tests test conditions compare -->
+<!-- commands: x=0 x!=0 x<0 x>0 x<=0 x>=0 x=y x!=y x<y x>y x<=y x>=y -->
 
 A test compares `x` with zero or with `y`. When it is true the next step is
 applied; when it is false the next step is skipped. The stack is not changed.
@@ -1879,16 +2388,17 @@ after a test is a `gto`. This program adds up the whole numbers from 1 to x,
 counting down in memory 0:
 
 ```
-hp "prgm lbl sum st0 0 lbl top rc0 x=0 gto done + 1 m0- drop gto top lbl done drop rtn prgm 10 sum =" -> 55.000000
+hp "prgm lbl .sum st0 0 lbl .top rc0 x=0 gto .done + 1 m0- drop gto .top lbl .done drop rtn prgm 10 .sum =" -> 55
 ```
 
 Values are compared exactly, with no allowance for rounding. Real mode
-compares the real parts, which are what it shows. Complex mode compares the
+compares the real parts. Complex mode compares the
 whole values for `=` and `!=`, and only the real parts for the others.
 Typed outside a program, a test does nothing.
 
 ### Flags
 <!-- topics: flags flag sf cf -->
+<!-- commands: sf# cf# fs?# fc?# -->
 
 There are ten flags, `0` to `9`, each set or clear. They are all clear when
 hp starts, and `cla` clears them. A flag lets one part of a program leave a
@@ -1905,12 +2415,13 @@ yes or no for another.
 the test is false.
 
 ```
-hp "prgm lbl f fs?1 10 fc?1 20 rtn prgm sf1 f =" -> 10.000000
-hp "prgm lbl f fs?1 10 fc?1 20 rtn prgm cf1 f =" -> 20.000000
+hp "prgm lbl .f fs?1 10 fc?1 20 rtn prgm sf1 .f =" -> 10
+hp "prgm lbl .f fs?1 10 fc?1 20 rtn prgm cf1 .f =" -> 20
 ```
 
 ### Counters
 <!-- topics: counters counter loops loop isg dse -->
+<!-- commands: isg# dse# isgi dsei isg(i) dse(i) -->
 
 `isg`n and `dse`n count a loop in memory n, and test whether it has
 finished. The memory holds the count, its limit and its step in one number,
@@ -1927,14 +2438,14 @@ again. With `1.003` in memory 1 this program goes round with the count at
 1, 2 and 3, and adds them up:
 
 ```
-hp "1.003 st1 prgm lbl f 0 lbl t rc1 int + isg1 gto t rtn prgm f =" -> 6.000000
+hp "1.003 st1 prgm lbl .f 0 lbl .t rc1 int + isg1 gto .t rtn prgm .f =" -> 6
 ```
 
 A plain whole number counts down to zero with `dse`: this goes round five
 times.
 
 ```
-hp "5 st0 prgm lbl f 0 lbl t 1 + dse0 gto t rtn prgm f =" -> 5.000000
+hp "5 st0 prgm lbl .f 0 lbl .t 1 + dse0 gto .t rtn prgm .f =" -> 5
 ```
 
 `0.01002` counts 0, 2, 4, ... 10 with `isg`. The limit and step are read to
@@ -1948,21 +2459,21 @@ The counter can be the [index memory](#the-index-memory), with `isgi` and
 adds up memories 1 to 3.
 
 ```
-hp "10 st1 20 st2 30 st3 prgm lbl sum 0 lbl t rc(i) + dsei gto t rtn prgm 3 sti sum =" -> 60.000000
+hp "10 st1 20 st2 30 st3 prgm lbl .sum 0 lbl .t rc(i) + dsei gto .t rtn prgm 3 sti .sum =" -> 60
 ```
 
 ### Solving
 <!-- topics: solving solve root roots -->
 
-`solve name` finds a root of a function: an x at which it is zero. The
-function is the program from `lbl name`. It is run with x in the stack and
+`solve .name` finds a root of a function: an x at which it is zero. The
+function is the program from `lbl .name`. It is run with x in the stack and
 must leave its value in x and return.
 
 Two guesses are given first, in y and x, and they are taken as a bracket
 round the root:
 
 ```
-hp "prgm lbl f sq 2 - rtn prgm 1 2 solve f =" -> 1.414214
+hp "prgm lbl .f sq 2 - rtn prgm 1 2 solve .f =" -> 1.414214
 ```
 
 That is the root of x^2 - 2 between 1 and 2. `solve` takes the guesses away
@@ -1976,7 +2487,7 @@ are the same, `solve` first looks further and further out on either side for
 a change of sign:
 
 ```
-hp "prgm lbl f sq 2 - rtn prgm 3 4 solve f =" -> 1.414214
+hp "prgm lbl .f sq 2 - rtn prgm 3 4 solve .f =" -> 1.414214
 ```
 
 That search is given up after 100 runs of the function, and the stack is
@@ -1984,12 +2495,12 @@ left as it was:
 
 ```
 $ hp
-0.000000
-:: prgm lbl f sq 1 + rtn prgm
-0.000000
-:: 1 2 solve f
-solve f ??? no root
-2.000000
+0
+:: prgm lbl .f sq 1 + rtn prgm
+0
+:: 1 2 solve .f
+solve .f ??? no root
+2
 :: q
 ```
 
@@ -1997,10 +2508,10 @@ The function starts with its x in every place of the stack, so x can be
 used again without storing it: x^3 - x - 1, as x(x^2 - 1) - 1, is
 
 ```
-hp "prgm lbl f sq 1 - * 1 - rtn prgm 1 2 solve f =" -> 1.324718
+hp "prgm lbl .f sq 1 - * 1 - rtn prgm 1 2 solve .f =" -> 1.324718
 ```
 
-The value it leaves must be real (`solve f ??? needs a real value` if not).
+The value it leaves must be real (`solve .f ??? needs a real value` if not).
 A function may use the memories, and anything else a program can do except
 `stop`.
 
@@ -2008,7 +2519,7 @@ A function may use the memories, and anything else a program can do except
 solving t^2 - x = 0 for t between 0 and x + 1:
 
 ```
-hp "prgm lbl f sq rc0 - rtn lbl root st0 drop 0 rc0 1 + solve f rtn prgm 9 root =" -> 3.000000
+hp "prgm lbl .f sq rc0 - rtn lbl .root st0 drop 0 rc0 1 + solve .f rtn prgm 9 .root =" -> 3
 ```
 
 When a `solve` step fails the program stops at it, as at any step that
@@ -2017,13 +2528,13 @@ fails. The function of a `solve` may itself use `solve` or `integ`.
 ### Integrating
 <!-- topics: integrating integ integral integrals integrate -->
 
-`integ name` finds the integral of a function between two limits. The
+`integ .name` finds the integral of a function between two limits. The
 function is written as for [`solve`](#solving); the lower limit goes in y and
 the upper in x.
 
 ```
-hp "radians prgm lbl f sin rtn prgm 0 pi integ f =" -> 2.000000
-hp "prgm lbl f 1/ rtn prgm 1 e integ f =" -> 1.000000
+hp "radians prgm lbl .f sin rtn prgm 0 pi integ .f =" -> 2
+hp "prgm lbl .f 1/ rtn prgm 1 e integ .f =" -> 1
 ```
 
 `integ` takes the limits away and leaves the integral in x and an estimate
@@ -2038,7 +2549,7 @@ can still be integrated, as the square root of x can from 0, where its slope
 is infinite:
 
 ```
-hp "prgm lbl f sqrt rtn prgm 0 1 integ f =" -> 0.666667
+hp "prgm lbl .f sqrt rtn prgm 0 1 integ .f =" -> 0.666667
 ```
 
 If the answers still disagree after 65535 samples, `integ` gives up and
@@ -2046,12 +2557,12 @@ leaves the stack as it was:
 
 ```
 $ hp
-0.000000
-:: prgm lbl f 1/ rtn prgm
-0.000000
-:: 0 1 integ f
-integ f ??? did not converge
-1.000000
+0
+:: prgm lbl .f 1/ rtn prgm
+0
+:: 0 1 integ .f
+integ .f ??? did not converge
+1
 :: q
 ```
 
@@ -2073,7 +2584,7 @@ recording adds to the end.
 | Command | Effect |
 |---|---|
 | `at` n | pointer to step n; `at 0` is before the first step |
-| `at` name | pointer to `lbl` name |
+| `at .name` | pointer to `lbl .name` |
 | `sst` | pointer on one step |
 | `bst` | pointer back one step |
 | `del` | delete the step at the pointer; the pointer moves back one |
@@ -2083,28 +2594,28 @@ marks it with `>`:
 
 ```
 $ hp
-0.000000
-:: prgm lbl a 1 + rtn prgm
-0.000000
+0
+:: prgm lbl .a 1 + rtn prgm
+0
 :: prgm at 2
 prgm 002 1
 :: del 5
 prgm 002 5
 :: list
- 001 lbl a
+ 001 lbl .a
 >002 5
  003 +
  004 rtn
 prgm 002 5
 :: prgm
-0.000000
-:: 3 a
-8.000000
+0
+:: 3 .a
+8
 :: q
 ```
 
-After `at`, a number is always a step number, even if there is a label of
-that name. A program that has been changed starts again from the top:
+After `at`, a number is a step number and a label has its dot.
+A program that has been changed starts again from the top:
 `cont` does not carry on from where it had stopped.
 
 ### When a program stops
@@ -2115,13 +2626,13 @@ stops there:
 
 ```
 $ hp
-0.000000
-:: prgm lbl half 2 / rtn prgm
-0.000000
-:: cl half
+0
+:: prgm lbl .half 2 / rtn prgm
+0
+:: cl .half
 / ??? needs 2 operands
 stopped at step 003 /
-2.000000
+2
 :: q
 ```
 
@@ -2140,7 +2651,7 @@ program, because they are all there from the start.
 A `solve` or an `integ` is stopped in the same way. It is one step, so it is
 abandoned: the stack is put back as it was before it, and the program stands
 at the `solve` or `integ` step, which `cont` starts again. Typed rather than
-run from a program, it reports `stopped in solve f`. The same is done when a
+run from a program, it reports `stopped in solve .f`. The same is done when a
 step of the function fails: the failure is reported, the stack is put back,
 and the program stops at the `solve` or `integ` step.
 
@@ -2151,18 +2662,70 @@ For those who write 2,5 for two and a half. `comma` switches to the decimal
 comma and `point` back; the `-comma` option starts in comma mode. Nothing
 depends on the computer's language settings.
 
-In comma mode the decimal mark is `,` on input and output, and the separator
-inside complex numbers and statistics pairs is `;`.
+In comma mode the decimal mark is `,` on input and output: a complex number
+is `1,5+2i`. The separator inside the pair `(re;im)` and statistics pairs is
+`;`.
 
 ```
-hp -comma "2,5 2 * =" -> 5,000000
-hp -comma -c "(1,5;2) 2 * =" -> (3,000000;4,000000)
+hp -comma "2,5 2 * =" -> 5
+hp -comma -c "(1,5;2) 2 * =" -> 3+4i
 hp -comma "5,5ft =" -> 1,676400
 ```
 
 Each mode takes only its own mark: in comma mode `2.5` is an error, not
 two and a half (in German 1.000 is a thousand), and in point mode `2,5` is an
 error.
+
+## Finance
+<!-- topics: finance fin nofin money currency pennies cents rounding -->
+
+Scientific work wants every digit kept and only the display rounded, and
+that is what hp does unless told otherwise. Money is different: an amount is
+a whole number of pennies, and a total must be the sum of the amounts as
+they were shown. Three lots of VAT at 17.5% on 19.99 show the difference:
+
+```
+hp "fix2 19.99 17.5 % =" -> 3.50
+hp "fix2 19.99 17.5 % 3 * =" -> 10.49
+```
+
+Each is shown as 3.50 but is 3.49825, and three of them are 10.49475.
+
+`fin` turns finance mode on and `nofin` turns it off; the `-fin` option
+starts in it, and `?` says when it is on. In finance mode:
+
+- `+`, `-`, `*`, `/` and the memory arithmetic (`m`n`+` and the rest) keep
+  the 15 decimal digits of their result and drop what lies beyond, so that
+  decimal arithmetic gives the decimal answer;
+- `mod` counts the whole multiples from the 15 digits of y ÷ x, so a
+  remainder that should be nothing is nothing;
+- the result of `%` is rounded to the decimal places set by `fix`;
+- `S` rounds each value to the decimal places as it adds it to the total;
+- whole numbers are shown with the decimal places, as after a `fix` (see
+  [Whole numbers](#whole-numbers)).
+
+```
+hp "fin fix2 19.99 17.5 % 3 * =" -> 10.50
+hp "fin 0.1 0.2 + 0.3 - =" -> 0.000000
+hp "fin 0.29 100 * int =" -> 29.000000
+hp "0.29 100 * int =" -> 28
+hp "fin 0.3 0.1 mod =" -> 0.000000
+hp "0.3 0.1 mod =" -> 0.100000
+```
+
+A rate is not an amount, so `*` and `/` are not rounded to the decimal
+places: at `fix2` a monthly rate of 4.5 ÷ 12 stays 0.375. Where a product or
+a quotient is an amount, say so with [rnd](#rnd):
+
+```
+hp "fin fix2 4.5 12 / fix6 =" -> 0.375000
+hp "fin fix2 100 3 / rnd fix6 =" -> 33.330000
+```
+
+Everything else is as it is without the mode: the functions, the matrix
+routines, `solve` and `integ` work to full precision. Set the decimal places
+before the amounts are made; changing `fix` later does not round again what
+is already on the stack or in the total.
 
 ## Accuracy
 <!-- topics: accuracy precision -->
@@ -2181,6 +2744,8 @@ Most decimal fractions have no exact binary form, so a result that should be
 hp "0.1 0.2 + 0.3 - =" -> 55.511151E-18
 ```
 
+[Finance mode](#finance) removes these for sums of money.
+
 ### Lost digits
 <!-- topics: cancellation lost -->
 
@@ -2188,7 +2753,7 @@ Subtracting two nearly equal numbers loses the digits they share. With only
 16 digits to start with, adding 1 to 10¹⁶ is lost entirely:
 
 ```
-hp "1e16 1 + 1e16 - =" -> 0.000000
+hp "1e16 1 + 1e16 - =" -> 0
 ```
 
 The same happens inside functions near their awkward points: `tan` close to
@@ -2199,16 +2764,7 @@ The statistics take the mean first and then the spread about it, so data
 whose spread is small compared with their size keep their digits:
 
 ```
-$ hp
-0.000000
-:: { 100000001 100000002 100000003 }
-    count n -> 3
-    mean ux -> 100.000002E+06
-  stddev sx -> 0.816497
-  median mx -> 100.000002E+06
-lower_q lqx -> 100.000002E+06
-upper_q uqx -> 100.000002E+06
-:: q
+hp "{ 100000001 100000002 100000003 } sx =" -> 1
 ```
 
 ### Complex arithmetic
@@ -2217,27 +2773,36 @@ upper_q uqx -> 100.000002E+06
 Because hp's arithmetic is complex underneath, a real calculation can pick
 up a tiny imaginary part, or a tiny real part where the answer is purely
 imaginary. Whole-number powers are exact, being done by multiplication;
-`ri` swaps the parts, so it shows that the real part of (1,1)² is exactly 0:
+`ri` swaps the parts, and `verbose` shows that the real part of (1,1)² is
+exactly 0:
 
 ```
-hp -c "(1,1) sq ri =" -> (2.000000,0.000000)
+hp -c -v "(1,1) sq ri =" -> x: 2
 ```
 
 A fractional power goes through the logarithm, and can leave a residue of
 about 10⁻¹⁶ where the exact answer has a zero part.
 
-Real mode hides the imaginary part. Typed interactively, a real-mode result
-that has one says so; in an expression on the command line it does not, so
-where a result looks wrong (the logarithm of a negative number shows 0),
-look at it in complex mode.
+A residue that small is left out of what is shown (see
+[How complex numbers are shown](#how-complex-numbers-are-shown)) but is still
+in the value; `verbose` shows it.
 
 ### Overflow and division by zero
 <!-- topics: overflow infinity nan -->
 
-A result too large for double precision is `Infinity`; 170! is the largest
-factorial that fits. Division by zero is an error (`/ ??? division by
-zero`), leaving the stack as it was. hp reports the floating-point
-exceptions that occurred when it stops.
+hp never leaves `Infinity` or `NaN` on the stack. A command whose result is
+too large for double precision, or is not defined (`0 ln`), is refused as
+`??? out of range`, and the stack is left as it was. A number typed that is
+too large is not accepted either (`1e400 ???`). 170! is the largest
+factorial that fits. Division by zero is an error of its own
+(`/ ??? division by zero`), again leaving the stack as it was.
+
+After the message x is what it was before the command:
+
+```
+hp "fix0 1e308 10 * =" -> 10
+hp "fix0 171 ! =" -> 171
+```
 
 ### The W function
 <!-- topics: lambertw w -->
@@ -2258,7 +2823,7 @@ exactly 0.
 argument is one line; the stack is printed after each.
 
 ```
-hp "2 3 +" "4 * =" -> 20.000000
+hp "2 3 +" "4 * =" -> 20
 ```
 
 Without `=` at the end, hp goes on to read lines from the keyboard.
@@ -2268,7 +2833,13 @@ Without `=` at the end, hp goes on to read lines from the keyboard.
 
 Run without an expression, hp prints the stack and a `::` prompt, and
 applies each line typed. It can also read commands from a pipe or a file.
-Unit conversions typed on a line of their own confirm themselves.
+Unit conversions typed on a line of their own confirm themselves. A line,
+or an expression given as an argument, can be up to 1000 characters; what
+is beyond that is not read.
+
+The mode commands can also be typed in capitals: `DEGREES`, `RADIANS`,
+`COMPLEX`, `REAL`, `VERBOSE`, `TERSE`, and `DEG`, `RAD`, `XY`, `CLX`, `CL`,
+`CLA`.
 
 ### Options
 <!-- topics: options flags -->
@@ -2278,6 +2849,7 @@ Unit conversions typed on a line of their own confirm themselves.
 | `-c` | start in complex mode |
 | `-v` | start in verbose mode |
 | `-comma` | start in decimal-comma mode |
+| `-fin` | start in finance mode |
 | `-np` | no prompt (for scripts and pipes) |
 | `-w` | for the window: see below |
 | `-d` | show each token as it is applied, for debugging |
@@ -2285,6 +2857,7 @@ Unit conversions typed on a line of their own confirm themselves.
 | `-V` | print the build stamp and stop |
 
 Options take effect where they appear, so put them before the expression.
+Anything else that starts with `-` is taken as part of the expression.
 
 `-w` is how the window runs hp. A line sent while a program runs stops it
 and `pse` pauses, as at a terminal, even though hp is on a pipe. hp also
@@ -2295,17 +2868,26 @@ marked step, then `@end`.
 
 ### Status and help
 <!-- topics: status help -->
+<!-- commands: ? h help -->
 
-`?` prints the current modes: angle unit, decimal places, real or complex,
-decimal mark, the metric units for length, mass and volume, and the number of
-values on the stack. `help` (or `h`) prints the one-screen summary.
+`?` prints the current modes: the angle unit, the decimal places, `ints`
+when whole numbers are shown as such, real or complex, `rres` (in real mode)
+when a complex result from real values is refused, the decimal mark,
+`finance` in finance mode, the metric units for length, mass and volume,
+and how many values are on the stack. `help` (or `h`) prints the one-screen
+summary.
 
 ## The windowed version
 <!-- topics: gui window android desktop -->
 
 `hp_tk.tcl` puts a window round hp: a History pane, the Stack, and a line to
-type into. Each line typed is handed to hp exactly as in the terminal, and
-the stack is always shown in full.
+type into. Each line typed is handed to hp exactly as in the terminal. The
+window runs hp in `verbose` mode, so the stack is always shown in full, and
+a complex number shows every part that is not exactly zero: a result the
+terminal gives as `-1` can appear as `-1+122.464680E-18i`, the residue of
+rounding (see [How complex numbers are shown](#how-complex-numbers-are-shown)).
+`terse` has no effect in the window, which always needs the whole stack. The
+History pane shows each line and its result, with errors in red.
 
 While there is a program, a Program pane between the History and the Stack
 lists it. The highlighted step is the edit pointer while recording, and
@@ -2337,16 +2919,44 @@ window. There is no command line, so type `comma` or `complex` to change mode.
 ### This manual
 <!-- topics: manual help -->
 
-The `?` button beside the input line opens the contents. Typing `??` does the
-same, and `?topic` opens one section: the topic is the section's name, with
-`-` between levels, and any unambiguous start of a name will do. A `?` on its
-own still goes to hp and shows the status.
+The `?` button beside the input line opens the contents, and so does typing
+`??`. A `?` on its own still goes to hp and shows the status.
+
+`?` with a name opens the section for it. The name can be:
+
+- a command, typed as you would type it to hp: `?sin`, `?||`, `?fix2`,
+  `?m3+`;
+- a section's name, wherever it is in the manual: `?units`, `?polar`,
+  `?eigenvalues`;
+- a path of names from the top, with `-` between levels: any start of a
+  name will do, as long as it means one section.
 
 ```
+?sin
+?||
 ?units
 ?functions-trig-tan
 ?func-tr-ta
 ```
+
+`??` with one or more words searches the text of the whole manual, and
+lists every section that has them all, each with the line they were found
+in. Capitals do not matter, and a word is found inside a longer one.
+
+```
+??decimal places
+??eigen
+```
+
+A name that fits more than one section gives a list to choose from, and a
+name that is no command or section is searched for, as `??` would.
+
+Across the top of the manual are Contents, A− and A+ for smaller and
+larger text, and a Find box that searches the page on show. Each section
+starts with links to the contents, the section above it and the ones
+before and after, and the grey `?name` beside a heading is what to type to
+come straight back to it. The contents page ends with a link to the whole
+manual on one page, its sections folded.
 
 On the desktop the manual has its own window. On Android it takes over the
 screen until you press Back.

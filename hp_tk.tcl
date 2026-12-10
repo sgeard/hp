@@ -47,7 +47,8 @@
 # single-line entry (bottom) with the Stop and manual buttons.
 #
 # The manual (MANUAL.md, shown by hp_manual.tcl) opens from the '?' button,
-# or by typing ?? (contents) or ?topic, e.g. ?units or ?functions-trig-tan.
+# or by typing ?? (contents), ?name (a command or a section: ?sin, ?units)
+# or ??words (a search of the text).
 # Those lines are the GUI's; a bare '?' still goes to hp (its status line).
 # On the desktop the manual has its own window; on AndroWish the app is one
 # borderless window, so the manual replaces the calculator panes until Back.
@@ -242,9 +243,10 @@ namespace eval gui {
     variable prog_shown 0      ;# the Program pane is packed
     variable prog_rows  6      ;# its height in lines
 
-    # A line that opens the manual instead of going to hp: ?? or ?topic
+    # A line that opens the manual instead of going to hp: ??, ??words to
+    # search, or ?name (one token; a ? on its own is the status, for hp)
     proc is_manual_request {cmd} {
-        return [regexp {^\?(\?|[a-z0-9]+(-[a-z0-9]+)*)$} $cmd]
+        return [regexp {^\?(\?.*|\S+)$} $cmd]
     }
 
     proc run {} {

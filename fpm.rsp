@@ -1,6 +1,6 @@
 @build
 > Building with ifx
-options build --compiler ifx --flag "-stand f23 -fpp"
+options build --compiler ifx --flag "-stand f23 -fpp -fp-model precise"
 ###############################
 @build_debug
 > Building with ifx
@@ -8,11 +8,11 @@ options build --compiler ifx --flag "-stand f23 -fpp -g -debug-parameters -O0 -c
 ###############################
 @run
 > Running
-options run --compiler ifx --flag "-stand f23 -fpp"
+options run --compiler ifx --flag "-stand f23 -fpp -fp-model precise"
 ###############################
 @test
 > Running tests on amap
-options test --compiler ifx --flag "-stand f23 -fpp"
+options test --compiler ifx --flag "-stand f23 -fpp -fp-model precise"
 ###############################
 @clean
 > Removing objects and libraries

@@ -17,7 +17,7 @@ test md-1 {paragraph lines join; blank line ends a paragraph} {
 test md-2 {headings with level, names and anchor; the title} {
     set d [md::parse "# Title\n\n## Big Thing\n<!-- topics: big thing -->\ntext"]
     list [dict get $d title] [dict get $d blocks]
-} {Title {{h 1 {{{} Title}} {} title} {h 2 {{{} {Big Thing}}} {big thing} big-thing} {p {{{} text}}}}}
+} {Title {{h 1 {{{} Title}} {} title {}} {h 2 {{{} {Big Thing}}} {big thing} big-thing {}} {p {{{} text}}}}}
 
 test md-2b {names: is the same as topics:} {
     lindex [dict get [md::parse "## A\n<!-- names: a alpha -->"] blocks] 0 3
@@ -108,6 +108,108 @@ test look-12 {heading text and anchors} {
     set i [mdview::find_anchor $::tdoc trigonometric]
     list [mdview::heading_text $::tdoc $i] [mdview::find_anchor $::tdoc nowhere]
 } {Trigonometric {}}
+
+# --- finding a heading by what was typed -----------------------------------------
+
+# Keys, a name used twice, and text to search
+set ::kdoc [md::parse [join {
+    {# T}
+    {## Operators}
+    {<!-- topics: operators ops -->}
+    {### Hypotenuse}
+    {<!-- topics: hypot length -->}
+    {<!-- commands: || len -->}
+    {The hypotenuse of a right-angled triangle.}
+    {### Negate}
+    {<!-- topics: negate -->}
+    {<!-- commands: -- R -->}
+    {Changes the sign.}
+    {## Display}
+    {<!-- topics: display fix -->}
+    "<!-- commands: fix# m#+ \{ \[ -->"
+    {Decimal places are set here.}
+    {### Rolling}
+    {<!-- topics: rolling length display -->}
+    {<!-- commands: r -->}
+    {- rolls the stack}
+    {- a Triangle of numbers}
+    {## Memories}
+    {<!-- topics: memories -->}
+    {```}
+    {12 st0 rc0}
+    {```}
+} \n]]
+
+proc kfind {text} {
+    set r [mdview::resolve $::kdoc $text]
+    switch -- [dict get $r status] {
+        ok      { return [mdview::path $::kdoc [dict get $r index]] }
+        several { return [list several [lmap k [dict get $r candidates] {mdview::path $::kdoc $k}]] }
+        path    { return [list path [dict get $r lookup status]] }
+        found   { return [list found [lmap h [dict get $r hits] {mdview::path $::kdoc [lindex $h 0]}]] }
+    }
+    return unknown
+}
+
+test find-1 {keys are read apart from names, punctuation and all} {
+    set i [dict get [mdview::lookup $::kdoc display] index]
+    list [lindex [mdview::block $::kdoc $i] 3] [mdview::keys $::kdoc $i]
+} {{display fix} {fix# m#+ \{ {[}}}
+test find-2 {a key as typed} {kfind ||} operators-hypot
+test find-3 {a key with dashes is not a path} {kfind --} operators-negate
+test find-4 {a key keeps its case} {list [kfind R] [kfind r]} {operators-negate display-rolling}
+test find-5 {a key in another case, when none has that case} {kfind LEN} operators-hypot
+test find-6 {# is one digit} {
+    list [kfind fix3] [kfind m7+] [kfind m+] [kfind fix12]
+} {display display unknown unknown}
+test find-7 {brackets and braces} {list [kfind \{] [kfind \[]} {display display}
+test find-8 {a name at any depth} {kfind negate} operators-negate
+test find-9 {a name used twice lists both} {
+    kfind length
+} {several {operators-hypot display-rolling}}
+test find-10 {a name used at the top wins there} {kfind display} display
+test find-11 {a path still works, with its prefixes} {kfind op-hyp} operators-hypot
+test find-12 {a path that fails below its first part} {
+    kfind operators-zz
+} {path unknown}
+test find-13 {the start of a name or a key} {
+    list [kfind neg] [kfind mem] [kfind ro]
+} {operators-negate memories display-rolling}
+test find-14 {a start shared by several} {
+    kfind le
+} {several {operators-hypot display-rolling}}
+test find-15 {the text is searched last} {kfind triangle} {found {operators-hypot display-rolling}}
+test find-16 {nothing} {kfind zebra} unknown
+
+proc ksearch {words} {
+    lmap h [mdview::search $::kdoc $words] {
+        list [mdview::path $::kdoc [lindex $h 0]] [lindex $h 1]
+    }
+}
+test search-1 {a word, in any case, with its line} {
+    ksearch SIGN
+} {{operators-negate {Changes the sign.}}}
+test search-2 {every word must be there} {
+    list [ksearch {triangle right}] [ksearch {triangle zebra}]
+} {{{operators-hypot {The hypotenuse of a right-angled triangle.}}} {}}
+test search-3 {a section's text stops at the next named heading} {
+    ksearch decimal
+} {{display {Decimal places are set here.}}}
+test search-4 {lists and code blocks are searched} {
+    ksearch {st0}
+} {{memories {12 st0 rc0}}}
+test search-5 {a heading that has the word comes first} {
+    lmap h [ksearch hypot] {lindex $h 0}
+} {operators-hypot}
+test search-6 {a match in the heading alone shows the heading} {
+    ksearch rolling
+} {{display-rolling Rolling}}
+test search-7 {a long line is cut round the word} {
+    set long "[string repeat {word } 30]needle [string repeat { more} 30]"
+    set e [mdview::excerpt $long [string first needle $long] 40]
+    list [expr {[string length $e] <= 42}] [expr {[string first needle $e] > 0}] \
+        [string index $e 0] [string index $e end]
+} [list 1 1 … …]
 
 # --- the viewer (needs Tk) --------------------------------------------------------
 

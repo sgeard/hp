@@ -15,7 +15,7 @@
 # A document is a dict:
 #   title    plain text
 #   blocks   a list of blocks, each a list {type ...}:
-#     h       level runs names anchor   a heading; names are the client's
+#     h       level runs names anchor keys   a heading; names are the client's
 #                                       labels for it ({} for none), anchor
 #                                       the link target it answers to
 #     p       runs ?style?              a paragraph
@@ -201,6 +201,212 @@ namespace eval mdview {
         return [dict create status ok index $at]
     }
 
+    # --- finding a heading by what was typed ------------------------------------
+    #
+    # Beside its names a heading may have keys: the client's exact spellings
+    # for it (for a manual, the commands the section describes). A key is
+    # compared as it stands, case and punctuation included, and is looked
+    # for at any depth. In a key '#' stands for any one digit.
+
+    proc keys {doc i} {
+        return [lindex [block $doc $i] 5]
+    }
+
+    # Whether key answers to text; nocase 1 to ignore case
+    proc key_matches {key text {nocase 0}} {
+        if {[string first # $key] < 0} {
+            if {$nocase} {
+                return [expr {[string tolower $key] eq [string tolower $text]}]
+            }
+            return [expr {$key eq $text}]
+        }
+        regsub -all {[^[:alnum:]_#]} $key {\\&} re
+        set re ^[string map {# {[0-9]}} $re]\$
+        if {$nocase} { return [regexp -nocase -- $re $text] }
+        return [regexp -- $re $text]
+    }
+
+    # The headings with a key that is text: as typed, or failing that in
+    # any case
+    proc find_key {doc text} {
+        foreach nocase {0 1} {
+            set r {}
+            foreach i [headings $doc] {
+                foreach k [keys $doc $i] {
+                    if {[key_matches $k $text $nocase]} {
+                        lappend r $i
+                        break
+                    }
+                }
+            }
+            if {$r ne {}} break
+        }
+        return $r
+    }
+
+    # The headings, at any depth, one of whose names is text
+    proc find_name {doc text} {
+        set text [string tolower $text]
+        set r {}
+        foreach i [headings $doc] {
+            if {$text in [lindex [block $doc $i] 3]} { lappend r $i }
+        }
+        return $r
+    }
+
+    # The headings with a name or a key that starts with text
+    proc find_prefix {doc text} {
+        set text [string tolower $text]
+        set r {}
+        foreach i [headings $doc] {
+            lassign [block $doc $i] - - - names - keys
+            foreach n [concat $names $keys] {
+                if {[string first $text [string tolower $n]] == 0} {
+                    lappend r $i
+                    break
+                }
+            }
+        }
+        return $r
+    }
+
+    # The plain text of a block, as a list of lines
+    proc block_lines {b} {
+        switch -- [lindex $b 0] {
+            h       { return [list [text [lindex $b 2]]] }
+            p       { return [list [text [lindex $b 1]]] }
+            pre     { return [lindex $b 1] }
+            list    { return [lmap item [lindex $b 1] {text $item}] }
+            table   {
+                return [lmap row [lindex $b 1] {
+                    join [lmap cell $row {text $cell}] {  }
+                }]
+            }
+            default { return {} }
+        }
+    }
+
+    # A line cut to about width characters round position at
+    proc excerpt {line at {width 72}} {
+        set n [string length $line]
+        if {$n <= $width} { return $line }
+        set from [expr {max(0, min($at - $width/3, $n - $width))}]
+        if {$from > 0} {
+            # start at a word, if one starts before the position
+            set sp [string first { } $line $from]
+            if {$sp >= 0 && $sp < $at} { set from [expr {$sp + 1}] }
+        }
+        set to [expr {$from + $width - 1}]
+        set s [string trim [string range $line $from $to]]
+        if {$from > 0} { set s \u2026$s }
+        if {$to < $n - 1} { append s \u2026 }
+        return $s
+    }
+
+    # Search the text for words (every one must be there, in any case, as
+    # part of a word or a whole one). The text is taken a named heading at
+    # a time: the heading and what follows it up to the next named heading.
+    # Returns a list of {heading line}, line being a line of that text
+    # with the first word in it; headings whose own text or names have
+    # every word come first, the rest in the order of the document.
+    proc search {doc words} {
+        set words [regexp -all -inline {\S+} [string tolower $words]]
+        if {$words eq {}} { return {} }
+        set first [lindex $words 0]
+        set owner {}
+        set sections {}
+        set i 0
+        foreach b [dict get $doc blocks] {
+            if {[lindex $b 0] eq {h} && [lindex $b 3] ne {}} {
+                set owner $i
+                dict set sections $owner {}
+            }
+            if {$owner ne {}} {
+                dict lappend sections $owner {*}[block_lines $b]
+            }
+            incr i
+        }
+        set top {}
+        set rest {}
+        dict for {h lines} $sections {
+            set all [string tolower [join $lines \n]]
+            set found 1
+            foreach w $words {
+                if {[string first $w $all] < 0} { set found 0; break }
+            }
+            if {!$found} continue
+            # the line to show: the first after the heading with the first
+            # word, or the heading itself
+            set shown [lindex $lines 0]
+            set at 0
+            foreach line [lrange $lines 1 end] {
+                set k [string first $first [string tolower $line]]
+                if {$k >= 0} {
+                    set shown $line
+                    set at $k
+                    break
+                }
+            }
+            set title [string tolower "[lindex $lines 0] [lindex [block $doc $h] 3]"]
+            set in_title 1
+            foreach w $words {
+                if {[string first $w $title] < 0} { set in_title 0; break }
+            }
+            set hit [list $h [excerpt [string trim $shown] $at]]
+            if {$in_title} { lappend top $hit } else { lappend rest $hit }
+        }
+        return [concat $top $rest]
+    }
+
+    # Find the heading meant by text, however it was put. In order: a key;
+    # a name at any depth (one at the top level is preferred to the same
+    # name lower down); a topic path, as lookup; the start of a name or a
+    # key; and last a search of the text. Returns a dict:
+    #   status   ok        index: the heading
+    #            several   candidates: the headings it could be
+    #            path      a path that failed below its first part: the
+    #                      result of lookup is in `lookup`
+    #            found     hits: the result of search
+    #            unknown   nothing has it
+    proc resolve {doc text} {
+        set text [string trim $text]
+        if {$text eq {}} { return [dict create status unknown] }
+        foreach finder {find_key find_name} {
+            set c [$finder $doc $text]
+            if {$finder eq {find_name} && [llength $c] > 1} {
+                set at_top [lmap i $c {
+                    if {[lindex [block $doc $i] 1] != 2} continue
+                    set i
+                }]
+                if {[llength $at_top] == 1} { set c $at_top }
+            }
+            if {[llength $c] == 1} {
+                return [dict create status ok index [lindex $c 0]]
+            } elseif {[llength $c] > 1} {
+                return [dict create status several candidates $c]
+            }
+        }
+        if {![regexp {\s} $text]} {
+            set r [lookup $doc $text]
+            if {[dict get $r status] eq {ok}} {
+                return [dict create status ok index [dict get $r index]]
+            } elseif {[dict get $r parent] ne {}} {
+                return [dict create status path lookup $r]
+            }
+            set c [find_prefix $doc $text]
+            if {[llength $c] == 1} {
+                return [dict create status ok index [lindex $c 0]]
+            } elseif {[llength $c] > 1} {
+                return [dict create status several candidates $c]
+            }
+        }
+        set hits [search $doc $text]
+        if {$hits ne {}} {
+            return [dict create status found hits $hits]
+        }
+        return [dict create status unknown]
+    }
+
     # Previous / next named heading at the same level under the same parent
     proc sibling {doc i step} {
         set sibs [children $doc [parent $doc $i]]
@@ -214,7 +420,8 @@ namespace eval mdview {
 #
 # The subset: '#' headings (each may be followed by <!-- names: a b ... -->,
 # invisible on GitHub, which gives it names; 'topics:' is accepted for
-# 'names:'), paragraphs, '-' / '*' lists (no nesting), ``` code blocks,
+# 'names:'; <!-- keys: ... --> or 'commands:' gives it keys, see
+# mdview::find_key), paragraphs, '-' / '*' lists (no nesting), ``` code blocks,
 # '|' tables, and inline **bold**, *italic*, `code` and [text](#anchor).
 # Headings answer to GitHub's anchors, so links work there too.
 
@@ -247,6 +454,8 @@ namespace eval md {
             set is_head  [regexp {^(#{1,6})\s+(.*?)\s*$} $line -> hashes htext]
             set is_fence [regexp {^```} $line]
             set is_names [regexp {^\s*<!--\s*(?:names|topics):(.*?)-->\s*$} $line -> names]
+            set is_keys  [regexp {^\s*<!--\s*(?:keys|commands):(.*?)-->\s*$} $line -> keys]
+            if {$is_keys} { set is_names 1 }
 
             if {$para ne {} && ($is_blank || $is_head || $is_fence || $is_item || $is_row || $is_names)} {
                 lappend blocks [list p [inline $para]]
@@ -269,10 +478,15 @@ namespace eval md {
             if {$is_fence} {
                 set in_code 1
             } elseif {$is_names} {
-                # names belong to the heading just before
+                # names and keys belong to the heading just before
                 set last [lindex $blocks end]
                 if {[lindex $last 0] eq {h}} {
-                    lset blocks end 3 [concat [lindex $last 3] $names]
+                    if {$is_keys} {
+                        lset blocks end 5 [concat [lindex $last 5] \
+                            [regexp -all -inline {\S+} $keys]]
+                    } else {
+                        lset blocks end 3 [concat [lindex $last 3] $names]
+                    }
                 }
             } elseif {$is_head} {
                 set level [string length $hashes]
@@ -280,7 +494,7 @@ namespace eval md {
                 if {$level == 1 && $title eq {}} {
                     set title [mdview::text $runs]
                 }
-                lappend blocks [list h $level $runs {} [anchor $htext]]
+                lappend blocks [list h $level $runs {} [anchor $htext] {}]
             } elseif {$is_item} {
                 lappend items [string trim $item]
             } elseif {$is_row} {

@@ -1,11 +1,18 @@
-! Imperial -> metric conversion for the HP calculator (pure, no state).
+! Unit conversion for the HP calculator (pure, no state).
 !
 ! A small fixed set of imperial units converts to a metric target unit, one
 ! per kind: length mm cm m km (default m), mass g kg (kg), volume (UK
 ! imperial) mL L (L), area ha, temperature °C. A unit_targets_t holds the
-! choice; a target written after the imperial unit overrides it once
-! ("9.4"cm", "9.4"→cm", "72 incm"). The stack holds bare numbers; no unit
+! choice; a unit written after the quantity overrides it once ("9.4"cm",
+! "9.4"→cm", "72 incm"). That unit may be any of the same kind, and the
+! quantity may be metric, so one value also goes the other way ("180cm→ft",
+! "1.8 m→ft"); "->" is read as "→". The stack holds bare numbers; no unit
 ! is tracked.
+!
+! Angles are a sixth kind: deg ° rad, with ' and " (or '') as minutes and
+! seconds after an angle unit ("12deg30'15''", "1deg→rad"). With no result
+! unit an angle is given in the caller's angle mode, which it sets in the
+! unit_targets_t (set_angle).
 !
 ! Two ways in, with identical results:
 !   parse_quantity  a token of number+unit pairs ("5'11"", "7st5lb", "98.6°F")
@@ -26,7 +33,7 @@ module hp_units
     public :: quantity_t, unit_targets_t
     public :: Q_OK, Q_NOT_QUANTITY, Q_UNKNOWN_UNIT, Q_MIXED_UNITS, Q_REPEATED_UNIT
     public :: parse_quantity, is_unit, convert_unit, convert_unit_c, unit_names
-    public :: is_real_literal, metric_names
+    public :: is_real_literal, metric_names, angle_names
 
     !! Outcome of a parse or conversion
     integer, parameter :: Q_OK            = 0  !! value and label are valid
@@ -35,23 +42,25 @@ module hp_units
     integer, parameter :: Q_MIXED_UNITS   = 3  !! pairs of different kinds (incl. temperature in a composite)
     integer, parameter :: Q_REPEATED_UNIT = 4  !! one unit (after alias resolution) twice
 
-    !! A converted quantity: the metric value and which metric unit it is in
+    !! A converted quantity: the value and which unit it is in
     type quantity_t
         integer               :: status = Q_NOT_QUANTITY
-        real(real64)          :: value  = 0   !! metric value, valid when status == Q_OK
+        real(real64)          :: value  = 0   !! converted value, valid when status == Q_OK
         integer, private      :: ukind  = 0   !! kind of quantity (0 = none)
-        integer, private      :: target = 0   !! the metric unit value is in (0 = none)
+        integer, private      :: target = 0   !! the unit value is in (0 = none)
     contains
         procedure :: ok     => ok_quantity
         procedure :: label  => label_quantity
         procedure :: reason => reason_quantity
     end type quantity_t
 
-    !! The metric unit each kind converts to. Default: m kg L ha °C
+    !! The unit each kind converts to: a metric one, and for angles deg or
+    !! rad. Default: m kg L ha °C deg
     type unit_targets_t
-        integer, private :: pick(5) = 0   !! per kind; 0 = the default
+        integer, private :: pick(6) = 0   !! per kind; 0 = the default
     contains
         procedure :: set   => set_target
+        procedure :: set_angle
         procedure :: names => target_names
     end type unit_targets_t
 
@@ -62,7 +71,7 @@ module hp_units
             logical :: r
         end function ok_quantity
 
-        !! Target-unit label, e.g. 'mm', 'kg', 'L', 'ha', '°C'; '' unless OK
+        !! Label of the unit the value is in, e.g. 'mm', 'kg', 'ft'; '' unless OK
         pure module function label_quantity(this) result(r)
             class(quantity_t), intent(in) :: this
             character(len=:), allocatable :: r
@@ -82,13 +91,22 @@ module hp_units
             logical, intent(out) :: ok
         end subroutine set_target
 
+        !! The unit an angle with no result unit is given in: deg (the
+        !! default) or rad
+        pure module subroutine set_angle(this, degrees)
+            class(unit_targets_t), intent(inout) :: this
+            logical, intent(in) :: degrees
+        end subroutine set_angle
+
         !! The length, mass and volume targets, e.g. 'mm kg L'
         pure module function target_names(this) result(r)
             class(unit_targets_t), intent(in) :: this
             character(len=:), allocatable :: r
         end function target_names
 
-        !! Literal form: [sign] number unit { number unit } [ [→] target ].
+        !! Literal form: [sign] number unit { number unit } [ [→] result ],
+        !! any units of one kind (a temperature alone); the result unit any too.
+        !! After an angle unit ' and " (or '') are minutes and seconds.
         !! mark is the decimal mark, '.' (default) or ','; to the targets
         !! (default m kg L ha °C)
         pure module function parse_quantity(token, mark, to) result(q)
@@ -109,15 +127,16 @@ module hp_units
             logical :: r
         end function is_real_literal
 
-        !! True when name is a unit name (or alias) in the table, alone or
-        !! followed by a target: 'in', 'incm', 'in→cm'
+        !! True when name is a command: an imperial unit name (or alias) alone,
+        !! or any unit and its result unit, 'in', 'incm', 'in→cm', 'm→ft'. A
+        !! metric or angle unit needs the arrow, and is not a command alone.
         pure module function is_unit(name) result(r)
             character(*), intent(in) :: name
             logical :: r
         end function is_unit
 
-        !! Command form, real value: x in unit `name` (as is_unit) -> metric
-        !! quantity in the target for its kind
+        !! Command form, real value: x in unit `name` (as is_unit) ->
+        !! quantity in the result unit, or the target for its kind
         pure module function convert_unit(name, x, to) result(q)
             character(*), intent(in) :: name
             real(real64), intent(in) :: x
@@ -134,10 +153,15 @@ module hp_units
             complex(real64) :: w
         end function convert_unit_c
 
-        !! Every unit name in table order, space separated (for help)
+        !! Every imperial unit name in table order, space separated (for help)
         pure module function unit_names() result(r)
             character(len=:), allocatable :: r
         end function unit_names
+
+        !! Every angle unit name, space separated (for help)
+        pure module function angle_names() result(r)
+            character(len=:), allocatable :: r
+        end function angle_names
 
         !! Every metric target name, space separated (for help)
         pure module function metric_names() result(r)

@@ -72,6 +72,69 @@ foreach i $heads {
     check {[dict get $r status] eq {ok} && [dict get $r index] == $i} "?$p finds its heading"
 }
 
+# --- commands ---------------------------------------------------------------
+#
+# Every command opens a section when it is typed after '?': it is a key or
+# a name of a heading (not merely the start of one). The commands are the names in the case
+# lists of hp's command dispatcher (so one added there has to be given a
+# section), with those it takes by other routes listed here.
+
+proc resolves {name} {
+    global doc
+    return [expr {[mdview::find_key $doc $name] ne {}
+        || [mdview::find_name $doc $name] ne {}}]
+}
+
+set commands {
+    undo prgm lbl gto gsb rtn stop cont list clp sst bst at del solve integ
+    x=0 x!=0 x<0 x>0 x<=0 x>=0 x=y x!=y x<y x>y x<=y x>=y
+    st0 sw3 rc9 cl5 m0+ m1- m2* m3/ sti rci swi cli mi+ st(i) rc(i) m(i)+
+    isg2 dse7 isgi dse(i)
+    pi e g G c two_pi pi_over_2 i
+    n ux sx px sumx sumx2 minx lqx mx uqx maxx uy sy sumy maxy
+    a b corr r2 cov sumxy
+    in ft yd mi oz lb st floz pt gal acre degF mm cm m km kg mL L ha
+    1+2i 2i
+}
+lappend commands ← π °F °C ° \" ' '' \}
+
+# beside this script, or in src/ where the sources are laid out for fpm
+set source [file join $dir calc_token_sm.f90]
+if {![file exists $source]} { set source [file join $dir src calc_token_sm.f90] }
+set n_source 0
+if {[file exists $source]} {
+    set f [open $source r]
+    fconfigure $f -encoding utf-8
+    set in_dispatch 0
+    foreach line [split [read $f] \n] {
+        if {[regexp {^\s*(module )?subroutine calc_token\(} $line]} { set in_dispatch 1 }
+        if {[regexp {^\s*end subroutine calc_token} $line]} { set in_dispatch 0 }
+        if {!$in_dispatch || ![regexp {^\s*case\s*\((.*)\)\s*$} $line -> names]} continue
+        foreach {- name} [regexp -all -inline {'([^']+)'} $names] {
+            lappend commands $name
+            incr n_source
+        }
+    }
+    close $f
+    check {$n_source > 100} {the command dispatcher was read}
+}
+foreach name [lsort -unique $commands] {
+    # complex literals are not commands: their section is found by search
+    if {$name in {1+2i 2i}} continue
+    check {[resolves $name]} "?$name opens a section"
+}
+
+# What a key finds is a command, not the start of a path
+foreach {name path} {
+    || operators-hypot  -- operators-negate  fix2 display-places
+    sin functions-trig-sin  W functions-special-lambertw  -> units-to
+    m3+ memories  x<=y programs-tests  fs?2 programs-flags  ? running-status
+} {
+    set r [mdview::resolve $doc $name]
+    check {[dict get $r status] eq {ok}
+        && [mdview::path $doc [dict get $r index]] eq $path} "?$name opens ?$path"
+}
+
 # Links are to headings of the manual, and resolve
 foreach b $blocks {
     set cells {}
@@ -101,7 +164,7 @@ foreach line [split $text \n] {
     check {![regexp {!\[} $code_free]} "line $ln: no images"
     check {![regexp {\]\((?!#)} $code_free]} "line $ln: links only within the manual"
     check {![regexp {^\s{2,}[-*] } $line]} "line $ln: no nested lists"
-    if {![regexp {^\s*<!--\s*topics:.*-->\s*$} $line]} {
+    if {![regexp {^\s*<!--\s*(topics|commands):.*-->\s*$} $line]} {
         check {![regexp {<[A-Za-z/!]} $code_free]} "line $ln: no HTML"
     }
 }

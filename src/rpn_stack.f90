@@ -41,6 +41,7 @@ module rpn_stack
         procedure :: is_integer                => is_integer_rpns
         procedure :: is_real                   => is_real_rpns
         procedure :: is_positive_real          => is_positive_real_rpns
+        procedure :: is_nonnegative_real       => is_nonnegative_real_rpns
         procedure :: is_cartesian              => is_cartesian_rpns
         procedure :: set_angle_unit            => set_angle_unit_rpns
         procedure, private :: add_rpns
@@ -84,6 +85,8 @@ module rpn_stack
         procedure          :: rotate_down  => rotate_down_stackt
         procedure          :: print => print_stackt
         procedure          :: get_size => get_size_stackt
+        procedure          :: same => same_stackt        !! holds just what another stack holds
+        procedure          :: finite => finite_stackt    !! holds no Infinity and no NaN
         procedure          :: set_legend => set_legend_stackt
     end type stack_t
     
@@ -98,6 +101,14 @@ module rpn_stack
             class(STACK_SIZE_TYPE), intent(in) :: stk
             integer :: r
         end function get_size_stackt
+        module function same_stackt(stk, other) result(r)
+            class(STACK_SIZE_TYPE), intent(in) :: stk, other
+            logical :: r
+        end function same_stackt
+        module function finite_stackt(stk) result(r)
+            class(STACK_SIZE_TYPE), intent(in) :: stk
+            logical :: r
+        end function finite_stackt
         module subroutine print_stackt(stk, ve_mode)
             class(STACK_SIZE_TYPE), intent(in) :: stk
             logical, intent(in)           :: ve_mode
@@ -188,6 +199,10 @@ module rpn_stack
             class(rpn_t), intent(in) :: this
             logical :: r
         end function is_positive_real_rpns
+        module function is_nonnegative_real_rpns(this) result(r)
+            class(rpn_t), intent(in) :: this
+            logical :: r
+        end function is_nonnegative_real_rpns
         module subroutine set_angle_unit_rpns(this, degrees)
             class(rpn_t), intent(inout) :: this
             logical, intent(in) :: degrees
@@ -249,6 +264,7 @@ module rpn_stack
     character(12), private :: f_large3   ! f_large with a 3-digit exponent
     character(9), private :: f_small
     integer               :: dec_places = 6
+    logical, private      :: int_display = .true.   ! whole numbers without places
     logical               :: degrees_mode = .true.
     logical               :: complex_mode = .false.
     real(8)               :: eps = 1.0d-14
@@ -584,6 +600,23 @@ module rpn_stack
             real(8), intent(in) :: x
             character(len=:), allocatable, intent(out) :: str
         end subroutine to_string
+
+        !! Whole numbers shown without decimal places (ints / noints)
+        module subroutine set_int_display(on)
+            logical, intent(in) :: on
+        end subroutine set_int_display
+
+        module function get_int_display() result(r)
+            logical :: r
+        end function get_int_display
+
+        !! A value as it is shown and can be typed back: a+bi, or r∠θ when
+        !! not cartesian. full keeps every part that is not exactly zero.
+        module function value_string(z, is_cart, full) result(str)
+            complex(8), intent(in) :: z
+            logical, intent(in)    :: is_cart, full
+            character(len=:), allocatable :: str
+        end function value_string
     end interface
          
     public

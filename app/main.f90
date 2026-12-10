@@ -56,6 +56,10 @@ program hp15c
                 call set_complex_mode(.true.)
                 cycle args
 
+            else if (buff(1:argl) == '-fin') then
+                call set_fin_mode(.true.)
+                cycle args
+
             else if (buff(1:argl) == '-comma') then
                 call set_comma_mode(.true.)
                 cycle args

@@ -5,6 +5,7 @@
 ! the _fr functions now delegate here, giving a single source of truth for
 ! each formula. real64 is host-associated from the parent module.
 submodule (hp_maths) hp_maths_sm
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
 
     ! Largest whole exponent c_pow raises by multiplication
@@ -274,6 +275,35 @@ contains
         g = gamma(x)
     end function r_gamma
 
+    ! The gamma function of a complex number, by the Lanczos approximation
+    ! (g = 7, nine terms: about 15 figures) for a real part of 1/2 or more,
+    ! and by the reflection gamma(z) gamma(1-z) = pi / sin(pi z) below it.
+    pure module function c_gamma(z) result(g)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: g
+        real(real64), parameter :: pi = 3.14159265358979323846_real64
+        real(real64), parameter :: lg = 7.0_real64
+        real(real64), parameter :: p(0:8) = [ &
+            0.99999999999980993_real64,   676.5203681218851_real64, &
+            -1259.1392167224028_real64,   771.32342877765313_real64, &
+            -176.61502916214059_real64,   12.507343278686905_real64, &
+            -0.13857109526572012_real64,  9.9843695780195716e-6_real64, &
+            1.5056327351493116e-7_real64 ]
+        complex(real64) :: w, x, t
+        logical :: reflect
+        integer :: i
+
+        reflect = real(z, real64) < 0.5_real64
+        w = merge(1 - z, z, reflect) - 1
+        x = p(0)
+        do i = 1, 8
+            x = x + p(i)/(w + i)
+        end do
+        t = w + lg + 0.5_real64
+        g = sqrt(2*pi) * t**(w + 0.5_real64) * exp(-t) * x
+        if (reflect) g = pi/(sin(pi*z)*g)
+    end function c_gamma
+
     pure module function r_factorial(x) result(f)
         real(real64), intent(in) :: x
         real(real64)             :: f
@@ -337,6 +367,98 @@ contains
             c = sum((x - sum(x)/n) * (y - sum(y)/n)) / n
         end associate
     end function r_cov
+
+    elemental module function r_decimal_clean(x) result(r)
+        real(real64), intent(in) :: x
+        real(real64)             :: r
+        integer :: e
+        call decimal_parts(x, r, e)
+    end function r_decimal_clean
+
+    elemental module function r_decimal_round(x, places) result(r)
+        real(real64), intent(in) :: x
+        integer,      intent(in) :: places
+        real(real64)             :: r
+        integer :: e
+        call decimal_parts(x, r, e)
+        ! Nothing to do when the 15 digits end at or before the last place
+        if (r == 0 .or. .not. ieee_is_finite(r) .or. e + places >= 14) return
+        r = to_units(r, places)
+    end function r_decimal_round
+
+    elemental module function r_decimal_sig(x, nsig) result(r)
+        real(real64), intent(in) :: x
+        integer,      intent(in) :: nsig
+        real(real64)             :: r
+        integer :: e
+        call decimal_parts(x, r, e)
+        if (r == 0 .or. .not. ieee_is_finite(r) .or. nsig >= 15) return
+        r = to_units(r, nsig - 1 - e)
+    end function r_decimal_sig
+
+    elemental module function r_decimal_exponent(x) result(e)
+        real(real64), intent(in) :: x
+        integer                  :: e
+        real(real64) :: clean
+        call decimal_parts(x, clean, e)
+    end function r_decimal_exponent
+
+    ! x as 15 significant digits: their value and the decimal exponent of
+    ! the first. Zero, an infinity and NaN come back as they are.
+    elemental subroutine decimal_parts(x, clean, e)
+        real(real64), intent(in)  :: x
+        real(real64), intent(out) :: clean
+        integer,      intent(out) :: e
+        character(len=24) :: s
+        clean = x
+        e = 0
+        if (x == 0 .or. .not. ieee_is_finite(x)) return
+        write(s,'(rc,es24.14e3)') x
+        read(s,'(f24.0)') clean
+        read(s(index(s,'E')+1:),'(i4)') e
+    end subroutine decimal_parts
+
+    ! x rounded to a whole number of units of 10**(-k), ties away from zero.
+    ! The scaled value is cleaned again so that the multiplication cannot
+    ! take a tie off its half. The count of units is exact; it is put back
+    ! by arithmetic while 10**k is exact too, and read as text beyond that,
+    ! so the result is always the double nearest the decimal.
+    elemental function to_units(x, k) result(r)
+        real(real64), intent(in) :: x
+        integer,      intent(in) :: k
+        real(real64)             :: r
+        integer, parameter :: exact = 22
+        real(real64) :: t
+        integer :: e
+        character(len=32) :: s
+        call decimal_parts(scaled(x, k), t, e)
+        t = anint(t)
+        if (abs(k) <= exact) then
+            r = scaled(t, -k)
+        else
+            write(s,'(f18.0,a,i0)') t, 'E', -k
+            read(s,'(f32.0)') r
+        end if
+    end function to_units
+
+    ! x * 10**k, dividing when k is negative: powers of ten up to 22 are
+    ! exact, their reciprocals are not. In two steps at the ends of the
+    ! range, where 10**k alone would overflow.
+    elemental function scaled(x, k) result(r)
+        real(real64), intent(in) :: x
+        integer,      intent(in) :: k
+        real(real64)             :: r
+        integer, parameter :: step = 300
+        if (k > step) then
+            r = x * 10.0_real64**step * 10.0_real64**(k - step)
+        else if (k >= 0) then
+            r = x * 10.0_real64**k
+        else if (k >= -step) then
+            r = x / 10.0_real64**(-k)
+        else
+            r = x / 10.0_real64**step / 10.0_real64**(-k - step)
+        end if
+    end function scaled
 
     pure function is_whole(x) result(r)
         real(real64), intent(in) :: x

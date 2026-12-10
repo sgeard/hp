@@ -37,8 +37,8 @@ test load-1 {hp_tk.tcl loads drag-to-scroll for the History pane} {
 # --- unit: parse_line -------------------------------------------------------
 
 test parse-1 {single x: line is a complete dump} {
-    feed {{x: 7.000000}}
-} {{stack {{x: 7.000000}}}}
+    feed {{x: 7}}
+} {{stack {{x: 7}}}}
 
 test parse-2 {full dump arrives as one stack event, top-to-bottom} {
     feed {{t: 1} {s: 2} {z: 3} {y: 4} {x: 5}}
@@ -81,20 +81,20 @@ test parse-11 {a unit confirmation is info and leaves the dump intact} {
 } {{message {5'11" = 1.803400 m} info} {stack {{x: 1.803400}}}}
 
 test parse-12 {a command-form confirmation is info too} {
-    feed {{-40.000000 degF = -40.000000 °C} {y: 1} {x: -40.000000}}
-} {{message {-40.000000 degF = -40.000000 °C} info} {stack {{y: 1} {x: -40.000000}}}}
+    feed {{-40 degF = -40 °C} {y: 1} {x: -40}}
+} {{message {-40 degF = -40 °C} info} {stack {{y: 1} {x: -40}}}}
 
 test parse-13 {a comma-mode dump is a stack event like any other} {
-    feed {{y: (1,500000;2,000000)} {x: 2,500000}}
-} {{stack {{y: (1,500000;2,000000)} {x: 2,500000}}}}
+    feed {{y: 1,500000+2i} {x: 2,500000}}
+} {{stack {{y: 1,500000+2i} {x: 2,500000}}}}
 
 test parse-14 {a comma-mode error line is an error} {
-    feed {{2.5 ???} {x: 0,000000}}
-} {{message {2.5 ???} error} {stack {{x: 0,000000}}}}
+    feed {{2.5 ???} {x: 0}}
+} {{message {2.5 ???} error} {stack {{x: 0}}}}
 
 test listing-1 {a listing arrives as one program event} {
-    feed {{@begin run} {@ 001 lbl a} {@>002 +} {@end}}
-} {{program run {{ 001 lbl a} {>002 +}}}}
+    feed {{@begin run} {@ 001 lbl .a} {@>002 +} {@end}}
+} {{program run {{ 001 lbl .a} {>002 +}}}}
 
 test listing-2 {recording, and an empty program} {
     feed {{@begin rec} {@end} {prgm 000}}
@@ -161,7 +161,7 @@ test exe-1 {3 4 + then an error then quit} -constraints exe -setup {
     hp::send foo
     hp::send q
     list $err [wait_for 4]
-} -result {{} {{stack {{x: 7.000000}}} {message {foo ???} error} {stack {{x: 7.000000}}} exited}}
+} -result {{} {{stack {{x: 7}}} {message {foo ???} error} {stack {{x: 7}}} exited}}
 
 test exe-2 {send after exit is a no-op} -constraints exe -body {
     hp::send {1 2 +}
@@ -175,7 +175,7 @@ test exe-4 {extra arguments reach the exe: decimal-comma mode} -constraints exe 
     hp::send 2.5
     hp::send q
     list $err [wait_for 4]
-} -result {{} {{stack {{x: 5,000000}}} {message {2.5 ???} error} {stack {{x: 5,000000}}} exited}}
+} -result {{} {{stack {{x: 5}}} {message {2.5 ???} error} {stack {{x: 5}}} exited}}
 
 test exe-5 {several arguments: comma and complex together} -constraints exe -setup {
     set ::events {}
@@ -184,27 +184,27 @@ test exe-5 {several arguments: comma and complex together} -constraints exe -set
     hp::send {(1,5;2)}
     hp::send q
     list $err [wait_for 2]
-} -result {{} {{stack {{x: (1,500000;2,000000)}}} exited}}
+} -result {{} {{stack {{x: 1,500000+2i}}} exited}}
 
 test exe-6 {the listing follows the recording and the edit pointer} -constraints exe -setup {
     set ::events {}
 } -body {
     set err [hp::start $pcbs]
-    hp::send {prgm lbl a 1 +}
+    hp::send {prgm lbl .a 1 +}
     hp::send {at 1}
     hp::send q
     list $err [wait_for 5]
-} -result {{} {{program rec {{ 001 lbl a} { 002 1} {>003 +}}} {message {prgm 003 +} info}\
- {program rec {{>001 lbl a} { 002 1} { 003 +}}} {message {prgm 001 lbl a} info} exited}}
+} -result {{} {{program rec {{ 001 lbl .a} { 002 1} {>003 +}}} {message {prgm 003 +} info}\
+ {program rec {{>001 lbl .a} { 002 1} { 003 +}}} {message {prgm 001 lbl .a} info} exited}}
 
 test exe-7 {a line sent while a program runs stops it} -constraints exe -setup {
     set ::events {}
 } -body {
     set err [hp::start $pcbs]
-    hp::send {prgm lbl a 1 + gto a prgm}
+    hp::send {prgm lbl .a 1 + gto .a prgm}
     wait_for 1
     set ::events {}
-    hp::send {0 a}
+    hp::send {0 .a}
     after 300 {hp::send stop}
     set ev [wait_for 4]
     hp::send q
@@ -228,11 +228,11 @@ test exe-3 {missing exe reports an error} -setup {
 
 # --- manual: which lines the GUI keeps for itself --------------------------
 
-test route-1 {?? and ?topic open the manual; ? and other lines go to hp} {
-    lmap c {?? ?units ?functions-trig-tan ?fix2 ? ?? ?Units ?a- ?a--b {?a b} 2?} {
+test route-1 {??, ??words and ?name open the manual; ? and other lines go to hp} {
+    lmap c {?? ?units ?functions-trig-tan ?fix2 ? ??sin {?? two words} ?|| ?-- ?Units {?a b} 2? {? drop}} {
         gui::is_manual_request $c
     }
-} {1 1 1 1 0 1 0 0 0 0 0}
+} {1 1 1 1 0 1 1 1 1 1 0 0 0}
 
 test route-2 {nothing hp understands starts with ? except ? itself} -constraints exe -body {
     set out [exec -ignorestderr -- [hp::find_exe] "?units ?? ?fix =" << {}]
@@ -270,6 +270,64 @@ test view-3 {an unknown topic lists the candidates} -constraints tk -body {
     manual::show ?functions-zz
     string match "?functions-zz: no topic 'zz' under ?functions.*?functions-trig*" [view_text]
 } -result 1
+
+proc shown_path {} { mdview::path $manual::doc $manual::shown }
+
+test view-3a {a name alone opens its section at any depth} -constraints tk -body {
+    manual::show ?sin
+    list [shown_path] [string match "*\nsin  ?functions-trig-sin\n*" [view_text]]
+} -result {functions-trig-sin 1}
+
+test view-3b {a command opens its section as it is typed} -constraints tk -body {
+    lmap c {?|| ?-- ?fix2 ?m3+ ?-> ?x<=y ?W} {
+        manual::show $c
+        shown_path
+    }
+} -result {operators-hypot operators-negate display-places memories units-to programs-tests functions-special-lambertw}
+
+test view-3c {a name with several sections lists them} -constraints tk -body {
+    manual::show ?commands
+    set t [view_text]
+    list $manual::shown [string match "?commands could mean more than one topic:*" $t] \
+        [string match "*?stack-commands  Stack commands\n*?complex-commands  Complex commands\n*" $t]
+} -result {{} 1 1}
+
+test view-3d {??words searches the text} -constraints tk -body {
+    manual::show {??hermitian conjugate}
+    set t [view_text]
+    list [regexp {^\?\?hermitian conjugate: \d+ sections\n} $t] \
+        [string match "*\nMatrix commands  ?matrices-transpose\n    *" $t] \
+        [string match "*\nContents\n" $t]
+} -result {1 1 1}
+
+test view-3e {a word that is no topic falls through to the search} -constraints tk -body {
+    manual::show ?oscillates
+    set t [view_text]
+    list [string match "?oscillates: no topic 'oscillates'. It is mentioned in:*" $t] \
+        [string match "*\nEigenvalues  ?matrices-ev\n*" $t]
+} -result {1 1}
+
+test view-3f {nothing found lists the topics} -constraints tk -body {
+    set r {}
+    foreach q {?zebra ??zebra} {
+        manual::show $q
+        lappend r [string match "$q: nothing in the manual has 'zebra'. The topics are:*?units  Units*" [view_text]]
+    }
+    set r
+} -result {1 1}
+
+test view-3g {a link in a result opens the section} -constraints tk -body {
+    manual::show ??oscillates
+    set tw $manual::w(text)
+    set hit {}
+    foreach t [$tw tag names] {
+        if {[string match l:* $t] && [$tw get {*}[$tw tag ranges $t]] eq {Eigenvalues}} {
+            set hit [$manual::v link_command $t]
+        }
+    }
+    uplevel #0 $hit
+    shown_path
+} -result matrices-ev
 
 test view-4 {search highlights and moves to a match} -constraints tk -body {
     manual::show ?units
@@ -343,13 +401,13 @@ test pane-1 {no program: no pane, Stop disabled} -constraints tk -body {
 } -result {0 disabled}
 
 test pane-2 {a program shows the pane with its steps, Stop enabled} -constraints tk -body {
-    gui::on_program run {{ 001 lbl a} { 002 1} { 003 +}}
+    gui::on_program run {{ 001 lbl .a} { 002 1} { 003 +}}
     list [pane_shown] [pane_text] [$gui::w(prog) tag ranges mark] \
         [string equal [$gui::w(stop) cget -state] normal]
-} -result [list 1 " 001 lbl a\n 002 1\n 003 +" {} 1]
+} -result [list 1 " 001 lbl .a\n 002 1\n 003 +" {} 1]
 
 test pane-3 {the marked step is highlighted} -constraints tk -body {
-    gui::on_program run {{ 001 lbl a} {>002 1} { 003 +}}
+    gui::on_program run {{ 001 lbl .a} {>002 1} { 003 +}}
     $gui::w(prog) tag ranges mark
 } -result {2.0 3.0}
 
@@ -364,14 +422,14 @@ test pane-5 {an empty program that is not recording hides the pane} -constraints
 } -result {0 Program}
 
 test pane-6 {the step number of a listing line} -constraints tk -body {
-    lmap l {{>003 gto top} { 012 +} { 1000 rtn} {} {no program} { 004}} { gui::step_at $l }
+    lmap l {{>003 gto .top} { 012 +} { 1000 rtn} {} {no program} { 004}} { gui::step_at $l }
 } -result {3 12 1000 {} {} 4}
 
 test pane-7 {Button-1 on a step moves the pointer there, only when recording} -constraints tk -body {
     set ::sent {}
-    gui::on_program rec {{ 001 lbl a} {>002 1} { 003 +}}
+    gui::on_program rec {{ 001 lbl .a} {>002 1} { 003 +}}
     gui::pick_step $gui::w(prog) 3.2
-    gui::on_program run {{ 001 lbl a} { 002 1} { 003 +}}
+    gui::on_program run {{ 001 lbl .a} { 002 1} { 003 +}}
     gui::pick_step $gui::w(prog) 3.2
     set ::sent
 } -result {{at 3}}
