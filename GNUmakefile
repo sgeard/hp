@@ -39,8 +39,12 @@ ADIFF_TAG   := v1.0.0
 ADIFF_CLONE := autodiff
 ADIFF_DIR   ?= $(firstword $(wildcard ../../autodiff-git) $(ADIFF_CLONE))
 
+# init + fetch rather than `clone --branch`: a shallow clone of an annotated
+# tag warns "is not a commit" (git 2.52), the tag fetch does not.
 $(ADIFF_CLONE)/Makefile:
-	git -c advice.detachedHead=false clone --depth 1 --branch $(ADIFF_TAG) $(ADIFF_URL) $(ADIFF_CLONE)
+	git -c init.defaultBranch=main init -q $(ADIFF_CLONE)
+	git -C $(ADIFF_CLONE) fetch -q --depth 1 $(ADIFF_URL) tag $(ADIFF_TAG)
+	git -C $(ADIFF_CLONE) -c advice.detachedHead=false checkout -q $(ADIFF_TAG)
 
 ifndef WIN
 FCMD := $(F)
