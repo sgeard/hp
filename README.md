@@ -20,9 +20,11 @@ with:
 
 | Compiler | Version tested | Notes |
 |---|---|---|
-| Intel *ifx* | 2026.1 | the reference build |
-| *gfortran* | 16.1 | |
-| LLVM *flang* | 23 | also flang 21 on Android (Termux, aarch64) |
+| Intel *ifx* | 2026.1.0 | the reference build, Linux |
+| *gfortran* | 16.1.0 | Linux |
+| LLVM *flang* | 23.0.0git | Linux |
+| LLVM *flang* | 21.1.8 | Android (Termux, aarch64) |
+| AMD *aof* | 21.1.8 (AOCC 6.0.0) | Linux |
 
 *nagfor* was reported to build an earlier version (thanks to
 https://github.com/nncarlson); it has not been tested since.
