@@ -20,7 +20,7 @@ copyright = "Copyright 2023, sgeard"
    source-form = "free"
 
 [dependencies]
-avd = { path = "../../autodiff-git" }
+avd = { git = "https://github.com/sgeard/autodiff.git", tag = "v1.0.0" }
 
 # rpn_stack.f90 / rpn_stack_sm.f90 select a non-PDT implementation under
 # #ifdef NO_PDT, so the sources must be preprocessed.

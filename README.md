@@ -28,9 +28,11 @@ with:
 https://github.com/nncarlson); it has not been tested since.
 
 It depends on the forward-mode automatic-differentiation library
-[autodiff](https://github.com/sgeard/autodiff). Both builds expect it checked
-out as `autodiff-git` two directories above this one (`../../autodiff-git`);
-for *make* that can be changed with `ADIFF_DIR=<path>`.
+[autodiff](https://github.com/sgeard/autodiff), which both builds fetch for
+themselves (release v1.0.0; `git` is needed): *fpm* as a declared dependency,
+*make* by cloning it into `./autodiff` on first use (`make distclean` removes
+it). To build *make* against a checkout of your own instead, pass
+`ADIFF_DIR=<path>`.
 
 With GNU make (4.3 or later) and `tclsh`, which generates the compiler options
 and the module dependencies (`tf_bld.tcl` writes `depends.mk`) and runs the

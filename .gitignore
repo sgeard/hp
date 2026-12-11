@@ -33,3 +33,6 @@ android/*.apk.idsig
 hp_android_exe
 hp_docs.tgz
 commit-msg
+
+# autodiff, cloned by make when no ADIFF_DIR checkout is found
+/autodiff/

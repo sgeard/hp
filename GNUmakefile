@@ -27,11 +27,20 @@ endif
 
 all: $(OPTIONS_FNAME) hp$(EXT) utest_numerical$(EXT) utest_program$(EXT) utest_solve$(EXT) utest_matrix$(EXT)
 
-# The autodiff library (forward-mode AD) is a sibling checkout. clib (libc
-# wrappers) and linalg (the singular values behind sv, svd, rank, cond and
-# pinv, the eigenvalues behind ev and eig) are vendored into src/ and built
-# as hp's own modules.
-ADIFF_DIR := ../../autodiff-git
+# The autodiff library (forward-mode AD) is a separate repository. A
+# checkout given as ADIFF_DIR=<path>, or found at ../../autodiff-git, is used
+# as it is; otherwise the release hp is built against (ADIFF_TAG) is cloned
+# into ./autodiff on first use, and distclean removes that clone. fpm.toml
+# names the same tag. clib (libc wrappers) and linalg (the singular values
+# behind sv, svd, rank, cond and pinv, the eigenvalues behind ev and eig) are
+# vendored into src/ and built as hp's own modules.
+ADIFF_URL   := https://github.com/sgeard/autodiff.git
+ADIFF_TAG   := v1.0.0
+ADIFF_CLONE := autodiff
+ADIFF_DIR   ?= $(firstword $(wildcard ../../autodiff-git) $(ADIFF_CLONE))
+
+$(ADIFF_CLONE)/Makefile:
+	git -c advice.detachedHead=false clone --depth 1 --branch $(ADIFF_TAG) $(ADIFF_URL) $(ADIFF_CLONE)
 
 ifndef WIN
 FCMD := $(F)
@@ -46,7 +55,7 @@ AVD_LIB := $(idir)/lib$(ADIFF_LIB).a
 AVD_MOD := $(idir)/avd.mod
 
 .PHONY: avd_lib
-avd_lib:
+avd_lib: | $(ADIFF_DIR)/Makefile
 	$(MAKE) -C $(ADIFF_DIR) F=$(F) $(if $(debug),debug=1)
 $(AVD_LIB) $(AVD_MOD): avd_lib ;
 
@@ -81,6 +90,7 @@ HP_LFLAGS := $(ODIR)/hp_utf8.res.o $(LFLAGS)
 $(ODIR)/hp_utf8.res.o: hp_utf8.rc hp_utf8.manifest | $(ODIR)
 	$(WIN_RC) $< -o $@
 hp$(EXT): $(ODIR)/hp_utf8.res.o
+$(ADIFF_DIR)/src/avd.f90 $(ADIFF_DIR)/src/avd_sm.f90: | $(ADIFF_DIR)/Makefile
 $(ODIR)/avd.o: $(ADIFF_DIR)/src/avd.f90 | $(ODIR)
 	$(FCMD) -c $(F_OPTS) -o $@ $<
 $(ODIR)/avd_sm.o: $(ADIFF_DIR)/src/avd_sm.f90 $(ODIR)/avd.o
@@ -206,6 +216,7 @@ veryclean: clean
 
 distclean:
 	@rm -vrf obj_* *~ *.mod *.smod foptions_*.mk depends.mk hp hp_d utest_numerical utest_numerical_d utest_program utest_solve utest_matrix *.exe
+	@rm -rf $(ADIFF_CLONE)
 
 help:
 	@echo "Targets : utest, ftest, doctest, check (depcheck utest ftest doctest), depcheck, tktest, hp$(EXT), clean, veryclean, distclean"
@@ -214,4 +225,4 @@ help:
 	@echo "TF_ENTRIES = $(TF_ENTRIES)"
 	@echo "ODIR    = $(ODIR)"
 	@echo "F_OPTS  = $(F_OPTS)"
-	@echo "ADIFF_DIR  = $(ADIFF_DIR)  - location of autodiff"
+	@echo "ADIFF_DIR  = $(ADIFF_DIR)  - location of autodiff (else $(ADIFF_TAG) is cloned into $(ADIFF_CLONE))"
