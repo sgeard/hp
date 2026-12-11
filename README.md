@@ -47,7 +47,11 @@ make tktest           # tests for the Tk front-end and the manual viewer
 
 The modules are in `src/`, the program in `app/` and the test programs in
 `test/`. `src/` also holds `clib` and `linalg` (singular values, eigenvalues,
-the matrix exponential), which hp shares with other projects.
+the matrix exponential), which hp shares with other projects: `src/clib.f90`
+and `src/linalg*` are copies of a shared library, kept here so that hp builds
+on its own. The `linalg_*_body.inc` files are routine bodies, each included
+(Fortran `include`) into both the `real(real64)` and the `complex(real64)`
+version of a routine, which differ only in their declarations.
 
 For Windows, `make windows` cross-compiles a standalone 64-bit `hp.exe` on
 Linux with MinGW-w64 *gfortran* (tested with 15.2), and `make wintest` runs
