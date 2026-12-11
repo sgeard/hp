@@ -38,7 +38,7 @@ tests:
 
 ```bash
 make                  # ifx
-make F=gfortran       # or F=flang
+make F=<compiler>     # flang, gfortran, lfortran, aof, ifx
 make check            # unit tests, the functional tests and every example in MANUAL.md
 make tktest           # tests for the Tk front-end and the manual viewer
 ```
