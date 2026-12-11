@@ -25,6 +25,7 @@ with:
 | LLVM *flang* | 23.0.0git | Linux |
 | LLVM *flang* | 21.1.8 | Android (Termux, aarch64) |
 | AMD *aof* | 21.1.8 (AOCC 6.0.0) | Linux |
+| MinGW-w64 *gfortran* | 15.2.1 | Windows 64-bit, cross-compiled on Linux, tested under wine |
 
 *nagfor* was reported to build an earlier version (thanks to
 https://github.com/nncarlson); it has not been tested since.
