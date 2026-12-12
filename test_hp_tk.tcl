@@ -14,6 +14,16 @@ namespace import tcltest::*
 set ::hp_tk_nogui 1
 source [file join [file dirname [file normalize [info script]]] hp_tk.tcl]
 
+# HP_EXE names the program to test in place of the hp beside the script
+# (`make tktest debug=1` passes ./hp_d)
+if {[info exists ::env(HP_EXE)]} {
+    rename hp::find_exe hp::find_exe_beside
+    proc hp::find_exe {} {
+        set found [hp::find_exe_beside]
+        expr {[file exists $found] ? $::env(HP_EXE) : $found}
+    }
+}
+
 # Callback recorder: every event lands in ::events as {event args...}.
 proc record {args} { lappend ::events $args }
 set cbs [dict create stack {record stack} message {record message} \
@@ -56,13 +66,17 @@ test parse-5 {underflow with a reason is an error message} {
     feed {{+ ??? needs 2 operands}}
 } {{message {+ ??? needs 2 operands} error}}
 
+test parse-5b {an error of a command with its name is an error message} {
+    feed {{gto .zz ??? no such label} {at 99 ???} {to foo ??? not a unit}}
+} {{message {gto .zz ??? no such label} error} {message {at 99 ???} error} {message {to foo ??? not a unit} error}}
+
 test parse-6 {other text is an info message} {
     feed {{hp version 1.0}}
 } {{message {hp version 1.0} info}}
 
 test parse-7 {'???' elsewhere in a line is not an error} {
-    feed {{what is ??? this ???x}}
-} {{message {what is ??? this ???x} info}}
+    feed {{what it is ??? this ???x}}
+} {{message {what it is ??? this ???x} info}}
 
 test parse-8 {a message discards a half-read dump} {
     feed {{y: 4} {foo ???} {x: 5}}

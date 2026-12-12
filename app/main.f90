@@ -12,7 +12,6 @@ end module hp_version
 
 program hp15c
     use calc_state
-    use linked_list
     use clib, only: install_exit_handlers
     use hp_sys, only: stdin_is_tty
     use hp_version, only: hp_stamp
@@ -20,10 +19,13 @@ program hp15c
     implicit none
 
     integer            :: ios, i
-    character(1000)    :: buff
-    integer            :: blen
+    character(len=:), allocatable :: buff
     integer            :: argl, argc
-    type(llist)        :: tokens
+    ! One token of a line
+    type token_t
+        character(len=:), allocatable :: text
+    end type token_t
+    type(token_t), allocatable :: tokens(:)
     logical            :: ok
     logical            :: have_expression
     logical            :: show_prompt
@@ -47,41 +49,45 @@ program hp15c
         show_prompt = .true.
         window = .false.
         args: do i=1,argc
-            call get_command_argument(i, buff, argl)
-            if (buff(1:argl) == '-d') then
+            ! Its length first: an argument may be any length (a matrix)
+            call get_command_argument(i, length=argl)
+            if (allocated(buff)) deallocate(buff)
+            allocate(character(len=argl) :: buff)
+            call get_command_argument(i, buff)
+            if (buff == '-d') then
                 call set_verbosity(1)
                 cycle args
 
-            else if (buff(1:argl) == '-c') then
+            else if (buff == '-c') then
                 call set_complex_mode(.true.)
                 cycle args
 
-            else if (buff(1:argl) == '-fin') then
+            else if (buff == '-fin') then
                 call set_fin_mode(.true.)
                 cycle args
 
-            else if (buff(1:argl) == '-comma') then
+            else if (buff == '-comma') then
                 call set_comma_mode(.true.)
                 cycle args
 
-            else if (buff(1:argl) == '-v') then
+            else if (buff == '-v') then
                 call set_verbose_mode(.true.)
                 cycle args
 
-            else if (buff(1:argl) == '-np') then
+            else if (buff == '-np') then
                 show_prompt = .false.
                 cycle args
 
-            else if (buff(1:argl) == '-w') then
+            else if (buff == '-w') then
                 window = .true.
                 call set_listing(.true.)
                 cycle args
 
-            else if (buff(1:argl) == '-h') then
+            else if (buff == '-h' .or. buff == '--help') then
                 call help
                 exit run
 
-            else if (buff(1:argl) == '-V') then
+            else if (buff == '-V' .or. buff == '--version') then
                 write(*,'(a)') trim(hp_stamp(2:127))
                 exit run
 
@@ -89,19 +95,14 @@ program hp15c
 
             have_expression = .true.
 
-            ! Break the string up into a linked-list of tokens
-            call tokenize(buff(1:argl))
-            if (is_verbose()) call tokens%print
+            ! Break the string up into its tokens
+            call tokenize(buff)
+            if (is_verbose()) call print_tokens()
 
-            ! Interpret each token as a command and apply it.  apply_command is a
-            ! module procedure, so passing it here needs no static chain / trampoline
-            ! (the reason the flang/Android build now works without an exec stack).
-            ok = tokens%iterate(apply_command)
+            ! Interpret each token as a command and apply it
+            ok = apply_tokens()
 
             call report_after_arg()
-
-            ! Tidy
-            call tokens%clear
 
             if (.not. ok) exit run
 
@@ -126,61 +127,132 @@ program hp15c
 
         ! Loop until quit
         all :do
-            buff = ''
             if (show_prompt) then
                 write(6,'(a)',advance='no') ':: '
             end if
-            read(5,fmt='(a)',iostat=ios,iomsg=msg) buff
+            call read_line(buff, ios, msg)
             if (is_iostat_end(ios)) then
                 write(6,'(a)') ''        ! Ctrl-D / end of input: quit cleanly, like 'q'
                 exit all
             else if (ios /= 0) then
-                write(6,'(/a)') 'Command:['//trim(buff)//']'//'; '//msg
-                cycle all
+                ! Input that cannot be read will not be readable next time
+                ! either (a directory, a closed descriptor): the session ends
+                write(6,'(/a)') 'Command:['//buff//']'//'; '//trim(msg)
+                exit all
             end if
 
             buff = trim(adjustl(buff))
-            blen = len_trim(buff)
-            if (blen == 0) cycle all
+            if (len(buff) == 0) cycle all
 
             ! Tokenize input string
-            call tokenize(buff(1:blen))
-            ok = tokens%iterate(apply_command)
+            call tokenize(buff)
+            ok = apply_tokens()
             if (.not. ok) exit all
 
             call report_after_line()
         end do all
 
-        call tokens%clear
     end block run
 
 contains
 
+    ! One line of input, whatever its length (a 32 by 32 matrix typed on a
+    ! line is several thousand characters). ios is 0, end of file, or the
+    ! error; a last line with no newline is still a line.
+    subroutine read_line(line, ios, msg)
+        character(len=:), allocatable, intent(out) :: line
+        integer, intent(out)                       :: ios
+        character(*), intent(inout)                :: msg
+        character(len=256) :: chunk
+        character(len=:), allocatable :: buffer, bigger
+        integer :: n, used
+
+        ! The buffer doubles as it fills: joining chunk to the line each
+        ! time round copied the line every 256 characters, and overran the
+        ! stack under flang and aof at about 65,000
+        allocate(character(len=4*len(chunk)) :: buffer)
+        used = 0
+        msg  = ''
+        do
+            n = 0
+            read(5,'(a)',advance='no',iostat=ios,iomsg=msg,size=n) chunk
+            if (ios == 0) n = len(chunk)
+            if (ios /= 0 .and. .not. is_iostat_eor(ios)) then
+                if (is_iostat_end(ios) .and. used > 0) ios = 0
+                exit
+            end if
+            if (used + n > len(buffer)) then
+                allocate(character(len=2*len(buffer)) :: bigger)
+                bigger(1:used) = buffer(1:used)
+                call move_alloc(bigger, buffer)
+            end if
+            buffer(used+1:used+n) = chunk(1:n)
+            used = used + n
+            if (ios /= 0) then
+                ios = 0
+                exit
+            end if
+        end do
+        allocate(character(len=used) :: line)
+        line(1:used) = buffer(1:used)
+    end subroutine read_line
+
+    ! The line broken into its tokens
     subroutine tokenize(com)
         character(*), intent(in)      :: com
-        integer                       :: start, end
         character(len=:), allocatable :: command
+        integer                       :: i, k, last
 
-        call tokens%clear
-        if (len_trim(com) == 0) then
-            return
-        end if
-        start = 1
-        ! Ensure there are no leading and trailing spaces. A brace or a
-        ! bracket is a token wherever it stands: [[1 2][3 4]] is [ [ 1 2 ] [ 3 4 ] ]
+        ! No leading or trailing spaces. A brace or a bracket is a token
+        ! wherever it stands: [[1 2][3 4]] is [ [ 1 2 ] [ 3 4 ] ]
         command = trim(adjustl(braces_apart(com)))
-        end = index(command,' ')
-        end = merge(len(command),end-1,end==0)
-        do
-            call tokens%append(command(start:end))
-            if (end == len(command)) exit
-            start = end + nsp(command(end+1:))
-            end = index(command(start:),' ') - 1
-            end = merge(len(command),end+start-1,end == -1)
+        if (allocated(tokens)) deallocate(tokens)
+        k = 0
+        do i = 1, len(command)
+            if (starts_token(command, i)) k = k + 1
+        end do
+        allocate(tokens(k))
+        k = 0
+        do i = 1, len(command)
+            if (.not. starts_token(command, i)) cycle
+            last = index(command(i:), ' ')
+            last = merge(len(command), i + last - 2, last == 0)
+            k = k + 1
+            tokens(k)%text = command(i:last)
         end do
     end subroutine tokenize
 
-    ! The text with a space each side of every brace and bracket
+    ! A token starts at a character that is not a space and follows one
+    pure function starts_token(text, i) result(r)
+        character(*), intent(in) :: text
+        integer, intent(in)      :: i
+        logical :: r
+        r = text(i:i) /= ' '
+        if (r .and. i > 1) r = text(i-1:i-1) == ' '
+    end function starts_token
+
+    ! Each token of the line applied in turn; false when one ends the session
+    function apply_tokens() result(ok)
+        logical :: ok
+        integer :: k
+        ok = .true.
+        do k = 1, size(tokens)
+            call apply_command(tokens(k)%text, ok)
+            if (.not. ok) exit
+        end do
+    end function apply_tokens
+
+    subroutine print_tokens()
+        integer :: k
+        write(*,'(a)') 'Tokens:'
+        if (size(tokens) == 0) write(*,'(a)') ' *** none found ***'
+        do k = 1, size(tokens)
+            write(*,'(4x,a)') tokens(k)%text
+        end do
+    end subroutine print_tokens
+
+    ! The text with a space each side of every brace and bracket, and a space
+    ! for each tab (pasted columns): the space is the one separator
     pure function braces_apart(text) result(spaced)
         character(*), intent(in)      :: text
         character(len=:), allocatable :: spaced
@@ -189,7 +261,10 @@ contains
         allocate(character(len=3*len(text)) :: spaced)
         n = 0
         do i = 1, len(text)
-            if (scan(text(i:i), '{}[]') > 0) then
+            if (text(i:i) == achar(9)) then
+                n = n + 1
+                spaced(n:n) = ' '
+            else if (scan(text(i:i), '{}[]') > 0) then
                 spaced(n+1:n+3) = ' '//text(i:i)//' '
                 n = n + 3
             else
@@ -199,18 +274,5 @@ contains
         end do
         spaced = spaced(1:n)
     end function braces_apart
-
-    integer function nsp(command)
-        implicit none
-        character(*), intent(in) :: command
-        integer :: i
-        do i=1,len(command)
-            if (command(i:i) /= ' ') then
-                nsp = i
-                return
-            end if
-        end do
-        nsp = 0
-    end function nsp
 
 end program hp15c

@@ -188,6 +188,12 @@ namespace eval manual {
             link_to $k ?[mdview::path $doc $k]
             $v put "  [mdview::heading_text $doc $k]\n"
         }
+        contents_link
+    }
+
+    # The foot of a list of headings: the way back to the contents
+    proc contents_link {} {
+        variable v
         $v put \n
         $v link Contents {manual::show ??}
         $v put \n
@@ -203,9 +209,7 @@ namespace eval manual {
             $v put "  ?[mdview::path $doc $k]\n" topic
             $v put "    $line\n"
         }
-        $v put \n
-        $v link Contents {manual::show ??}
-        $v put \n
+        contents_link
     }
 
     # The whole manual, as an outline: '###' and '####' folded

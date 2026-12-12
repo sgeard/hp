@@ -1,12 +1,57 @@
 ! Part of the calculator (calc_state): matrices: entry, arithmetic, the
 ! commands of linear algebra and the functions of a matrix.
 submodule (calc_state) calc_matrix_sm
-    use hp_matrix, only: matrix_power, matrix_solve, matrix_inverse
+    use hp_matrix, only: matrix_power, matrix_solve, matrix_inverse, matrix_identity
     use linalg, only: linalg_svd, linalg_svd_rank, linalg_svd_cond, linalg_pinv, &
                       linalg_eig, linalg_eigh, linalg_expm, linalg_ok, linalg_err_value
     implicit none
 
 contains
+
+    ! What a linalg status means, in words: `reason` is left as it was
+    ! when all went well. `other` is what a failure is called that is not
+    ! one of bad values (it did not converge, unless told otherwise).
+    pure subroutine status_reason(st, reason, other)
+        integer, intent(in) :: st
+        character(len=:), allocatable, intent(inout) :: reason
+        character(*), intent(in), optional :: other
+        if (st == linalg_ok) return
+        if (st == linalg_err_value) then
+            reason = 'needs finite elements'
+        else if (present(other)) then
+            reason = other
+        else
+            reason = 'did not converge'
+        end if
+    end subroutine status_reason
+
+    ! The same, reported as the error of a command: true when it failed
+    function status_refused(st, command) result(r)
+        integer, intent(in)      :: st
+        character(*), intent(in) :: command
+        logical :: r
+        character(len=:), allocatable :: reason
+        call status_reason(st, reason)
+        r = allocated(reason)
+        if (r) call report_error(command//' ??? '//reason)
+    end function status_refused
+
+    ! z as a whole number from 1 to limit: false when it is not one
+    function whole_from_1(z, limit, n) result(r)
+        type(rpn_t), intent(in) :: z
+        integer, intent(in)     :: limit
+        integer, intent(out)    :: n
+        logical :: r
+        complex(8) :: w
+        n = 0
+        r = .not. z%is_matrix()
+        if (r) then
+            w = cartesian_value(z)
+            r = w%im == 0 .and. w%re >= 1 .and. w%re <= limit
+            if (r) r = w%re == aint(w%re)
+        end if
+        if (r) n = int(w%re)
+    end function whole_from_1
 
     ! The number of rows or columns that a value asks for: a whole number
     ! from 1 to MAT_MAX_DIM
@@ -16,14 +61,8 @@ contains
         integer, intent(out)     :: n
         logical :: r
         character(len=12) :: num
-        complex(8) :: w
-        n = 0
-        w = cartesian_value(z)
-        r = w%im == 0 .and. w%re >= 1 .and. w%re <= MAT_MAX_DIM
-        if (r) r = w%re == aint(w%re)
-        if (r) then
-            n = int(w%re)
-        else
+        r = whole_from_1(z, MAT_MAX_DIM, n)
+        if (.not. r) then
             write(num,'(i0)') MAT_MAX_DIM
             call report_error(command//' ??? needs a whole size from 1 to '//trim(num))
         end if
@@ -36,19 +75,8 @@ contains
         character(*), intent(in) :: command
         integer, intent(out)     :: n
         logical :: r
-        complex(8) :: w
-        n = 0
-        r = .not. z%is_matrix()
-        if (r) then
-            w = cartesian_value(z)
-            r = w%im == 0 .and. w%re >= 1 .and. w%re <= limit
-            if (r) r = w%re == aint(w%re)
-        end if
-        if (r) then
-            n = int(w%re)
-        else
-            call report_error(command//' ??? no such element')
-        end if
+        r = whole_from_1(z, limit, n)
+        if (.not. r) call report_error(command//' ??? no such element')
     end function element_index
 
     ! Arithmetic with a matrix among its two operands: `done` is false when
@@ -209,13 +237,7 @@ contains
         case default
             call linalg_svd(a, s, stat=st)
         end select
-        if (st == linalg_err_value) then
-            call report_error(command//' ??? needs finite elements')
-            return
-        else if (st /= linalg_ok) then
-            call report_error(command//' ??? did not converge')
-            return
-        end if
+        if (status_refused(st, command)) return
         rank = 0
         select case(command)
         case('rank', 'nullity', 'null')
@@ -312,13 +334,7 @@ contains
         else
             call linalg_eig(a, w, stat=st)
         end if
-        if (st == linalg_err_value) then
-            call report_error(command//' ??? needs finite elements')
-            return
-        else if (st /= linalg_ok) then
-            call report_error(command//' ??? did not converge')
-            return
-        end if
+        if (status_refused(st, command)) return
         if (real_only() .and. all(a%im == 0)) then
             if (any(w%im /= 0)) then
                 call report_error(command//' ??? complex result')
@@ -351,8 +367,8 @@ contains
     ! V f(D) V^-1, `action` applied to each eigenvalue, which a defective
     ! matrix has not the eigenvectors for. `action` is the function of a
     ! number, so the angle mode is honoured as it is for a number.
-    module function matrix_function(action, command) result(done)
-        procedure(unary_f), pointer, intent(in) :: action
+    module function matrix_function(op, command) result(done)
+        integer, intent(in)      :: op   !! a row of the function table
         character(*), intent(in) :: command
         logical :: done
         type(rpn_t) :: xs, fs
@@ -369,24 +385,20 @@ contains
         power  = 0
         scale  = 0
         is_log = .false.
-        select case (command)
-        case ('^2', 'sq')
+        select case (function_of_matrix(op))
+        case (MAT_SQUARE)
             power = 2
-        case ('^3', 'cb')
+        case (MAT_CUBE)
             power = 3
-        case ('exp')
+        case (MAT_EXP)
             scale = 1
-        case ('^*2', 'alog2')
+        case (MAT_EXP2)
             scale = log(2.0d0)
-        case ('^*10', 'alog10', 'alog')
+        case (MAT_EXP10)
             scale = log(10.0d0)
-        case ('ln', 'log', 'log2', 'log10')
+        case (MAT_LOG)
             is_log = .true.
-        case ('^/2', 'sqrt', '√', '^/3', 'cbrt')
-        case ('sin', 'cos', 'tan', 'sec', 'csc', 'cosec', 'cot')
-        case ('asin', 'acos', 'atan', 'asec', 'acsc', 'acosec', 'acot')
-        case ('sinh', 'cosh', 'tanh', 'sech', 'csch', 'cosech', 'coth')
-        case ('asinh', 'acosh', 'atanh', 'asech', 'acsch', 'acosech', 'acoth')
+        case (MAT_SPECTRAL)
         case default
             return
         end select
@@ -417,7 +429,7 @@ contains
             allocate(f(size(w)))
             do i = 1, size(w)
                 call fs%set_value(w(i))
-                fs   = action(fs)
+                fs   = apply_function(op, fs)
                 f(i) = fs%get_value()
             end do
             ! A pole (tan 90, cot 0) gives an infinity or a NaN
@@ -503,13 +515,7 @@ contains
         else
             call linalg_expm(a, c, stat=st)
         end if
-        select case (st)
-        case (linalg_ok)
-        case (linalg_err_value)
-            reason = 'needs finite elements'
-        case default
-            reason = 'overflow'
-        end select
+        call status_reason(st, reason, other='overflow')
     end subroutine matrix_exp
 
     ! The eigenvalues w and eigenvectors V of a square matrix, with the
@@ -545,11 +551,7 @@ contains
         else
             call linalg_eig(a, w, v, stat=st)
         end if
-        if (st == linalg_err_value) then
-            reason = 'needs finite elements'
-        else if (st /= linalg_ok) then
-            reason = 'did not converge'
-        end if
+        call status_reason(st, reason)
         if (allocated(reason) .or. hermitian) return
 
         call linalg_svd(v, s, stat=st)
@@ -667,22 +669,8 @@ contains
         if (.not. singular) call matrix_inverse(a, x, singular)
         if (.not. singular) return
         call linalg_pinv(a, x, stat=st)
-        if (st == linalg_err_value) then
-            reason = 'needs finite elements'
-        else if (st /= linalg_ok) then
-            reason = 'did not converge'
-        end if
+        call status_reason(st, reason)
     end subroutine inverse_or_pinv
-
-    pure module function identity(n) result(a)
-        integer, intent(in) :: n
-        complex(8) :: a(n,n)
-        integer :: i
-        a = 0
-        do concurrent (i = 1:n)
-            a(i,i) = 1
-        end do
-    end function identity
 
     ! '[' opens a matrix: [ [1 2] [3 4] ] row by row, or [ 1 2 3 ] for a
     ! single row

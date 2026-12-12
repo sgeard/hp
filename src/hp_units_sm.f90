@@ -85,6 +85,7 @@ submodule (hp_units) hp_units_sm
     integer, parameter :: default_pick(6) = [19, 22, 25, 27, 28, IDX_DEG]
 
     character(len=*), parameter :: digits = '0123456789'
+    integer, parameter :: MAX_NUMBER = 400   !! the longest run of digits read as a number
 
 contains
 
@@ -332,37 +333,33 @@ contains
         w = (z + table(idx)%offset)*table(idx)%factor/table(m)%factor - table(m)%offset
     end function convert_unit_c
 
-    pure module function unit_names() result(r)
+    ! The names of the units picked out by a mask over the table
+    pure function names_where(mask) result(r)
+        logical, intent(in) :: mask(:)
         character(len=:), allocatable :: r
         integer :: i
         r = ''
         do i = 1, size(table)
-            if (.not. alone(i)) cycle
+            if (.not. mask(i)) cycle
             if (len(r) > 0) r = r//' '
             r = r//trim(table(i)%name)
         end do
+    end function names_where
+
+    pure module function unit_names() result(r)
+        character(len=:), allocatable :: r
+        integer :: i
+        r = names_where([(alone(i), i = 1, size(table))])
     end function unit_names
 
     pure module function angle_names() result(r)
         character(len=:), allocatable :: r
-        integer :: i
-        r = ''
-        do i = 1, size(table)
-            if (table(i)%kind /= K_ANGLE) cycle
-            if (len(r) > 0) r = r//' '
-            r = r//trim(table(i)%name)
-        end do
+        r = names_where(table%kind == K_ANGLE)
     end function angle_names
 
     pure module function metric_names() result(r)
         character(len=:), allocatable :: r
-        integer :: i
-        r = ''
-        do i = 1, size(table)
-            if (.not. table(i)%metric) cycle
-            if (len(r) > 0) r = r//' '
-            r = r//trim(table(i)%name)
-        end do
+        r = names_where([table%metric])
     end function metric_names
 
     ! ---- private helpers ------------------------------------------------------
@@ -487,12 +484,16 @@ contains
 
     ! digits [ mark [digits] ] | mark digits : nothing but digits and the mark,
     ! at least one digit, at most one mark
+    ! A number is never as long as
+    ! MAX_NUMBER: beyond it the read of the text aborts under flang and
+    ! aof (768 digits), whatever iostat is given.
     pure function is_number(s, mark) result(r)
         character(*), intent(in) :: s
         character(1), intent(in) :: mark
         logical :: r
-        r = verify(s, digits//mark) == 0 .and. scan(s, digits) > 0 .and. &
-            index(s, mark) == index(s, mark, back=.true.)
+        r = len(s) <= MAX_NUMBER
+        if (r) r = verify(s, digits//mark) == 0 .and. scan(s, digits) > 0 .and. &
+                   index(s, mark) == index(s, mark, back=.true.)
     end function is_number
 
     ! ASCII lower case of a short word

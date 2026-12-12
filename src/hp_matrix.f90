@@ -12,8 +12,14 @@ module hp_matrix
     public :: matrix_inverse   !! the inverse of a square matrix
     public :: matrix_trace     !! the sum of the diagonal
     public :: matrix_norm      !! the Frobenius norm
+    public :: matrix_identity  !! the n by n identity
 
     interface
+        pure module function matrix_identity(n) result(a)
+            integer, intent(in) :: n
+            complex(real64)     :: a(n,n)
+        end function matrix_identity
+
         !! a**n by repeated squaring; a**0 is the identity. `a` must be
         !! square and n must not be negative: the caller checks both.
         pure module function matrix_power(a, n) result(p)

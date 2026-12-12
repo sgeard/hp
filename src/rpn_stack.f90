@@ -1,25 +1,20 @@
 module rpn_stack
     use iso_fortran_env, only: real64
-    use AVD, T1=>avd_d1, avd_init=>init
-    use numerical
 
     implicit none
 
-    ! gfortran and flang mishandle LEN-parameterised module variables (a
-    ! module-scope PDT stack_t(5) yields 0-sized components), so they must use
-    ! the fixed-size implementation. Self-select it from the compiler's own
-    ! predefined macro so every build system (Make, fpm) is correct without
-    ! needing -DNO_PDT on the command line.
-#if (defined(__GFORTRAN__) || defined(__flang__)) && !defined(NO_PDT)
-#   define NO_PDT
-#endif
-
-#ifdef NO_PDT
-#   define STACK_SIZE_TYPE stack_t
+    ! The stack has a fixed size. It was once a type with a length parameter,
+    ! chosen by a macro for the compilers that could build one (a module
+    ! variable of such a type came out with 0-sized components on gfortran
+    ! and flang); every build now runs this one form.
     integer, parameter :: STACK_SIZE = 5
-#else
-#   define STACK_SIZE_TYPE stack_t(*)
-#endif
+
+    ! What a function of one number is of a square matrix (function_of_matrix):
+    ! nothing, a product, the exponential series (of the matrix times 1, ln 2
+    ! or ln 10), or V f(D) V^-1 from its eigenvalues, a logarithm needing
+    ! them all to be other than zero
+    integer, parameter :: MAT_NONE = 0, MAT_SQUARE = 1, MAT_CUBE = 2, MAT_EXP = 3, &
+                          MAT_EXP2 = 4, MAT_EXP10 = 5, MAT_LOG = 6, MAT_SPECTRAL = 7
 
     ! Type for the data that's going on to the stack: one number, or (when
     ! mat is allocated) one matrix. A matrix has no polar form and zdata is
@@ -40,10 +35,8 @@ module rpn_stack
         procedure :: set_value                 => set_value_rpns
         procedure :: is_integer                => is_integer_rpns
         procedure :: is_real                   => is_real_rpns
-        procedure :: is_positive_real          => is_positive_real_rpns
         procedure :: is_nonnegative_real       => is_nonnegative_real_rpns
         procedure :: is_cartesian              => is_cartesian_rpns
-        procedure :: set_angle_unit            => set_angle_unit_rpns
         procedure, private :: add_rpns
         generic, public    :: operator(+) => add_rpns
         procedure, private :: subtract_rpns
@@ -58,18 +51,10 @@ module rpn_stack
         generic, public    :: assignment(=) => set_to_rpns
     end type rpn_t
     
-    ! Make the stack a parameterized derived type in case we want a different size
-#ifdef NO_PDT
     type stack_t
         integer               :: ssize = STACK_SIZE
         type(rpn_t), private  :: sdata(STACK_SIZE)
         character(2), private :: legend(STACK_SIZE)
-#else
-    type stack_t(ssize)
-        integer, len          :: ssize
-        type(rpn_t), private  :: sdata(ssize)
-        character(2), private :: legend(ssize)
-#endif
         integer, private      :: high_water = 0
     contains
         procedure, private :: push_stackt
@@ -94,63 +79,63 @@ module rpn_stack
     interface
         
         module subroutine set_legend_stackt(stk, legend)
-            class(STACK_SIZE_TYPE), intent(inout) :: stk
+            class(stack_t), intent(inout) :: stk
             character(len=2), intent(in)     :: legend(:)
         end subroutine set_legend_stackt
-        module function get_size_stackt(stk) result(r)
-            class(STACK_SIZE_TYPE), intent(in) :: stk
+        pure module function get_size_stackt(stk) result(r)
+            class(stack_t), intent(in) :: stk
             integer :: r
         end function get_size_stackt
-        module function same_stackt(stk, other) result(r)
-            class(STACK_SIZE_TYPE), intent(in) :: stk, other
+        pure module function same_stackt(stk, other) result(r)
+            class(stack_t), intent(in) :: stk, other
             logical :: r
         end function same_stackt
-        module function finite_stackt(stk) result(r)
-            class(STACK_SIZE_TYPE), intent(in) :: stk
+        pure module function finite_stackt(stk) result(r)
+            class(stack_t), intent(in) :: stk
             logical :: r
         end function finite_stackt
         module subroutine print_stackt(stk, ve_mode)
-            class(STACK_SIZE_TYPE), intent(in) :: stk
+            class(stack_t), intent(in) :: stk
             logical, intent(in)           :: ve_mode
         end subroutine print_stackt
         module subroutine push_stackt(stk, z)
-            class(STACK_SIZE_TYPE), intent(inout) :: stk
-            type(rpn_t) :: z
+            class(stack_t), intent(inout) :: stk
+            type(rpn_t), intent(in) :: z
         end subroutine push_stackt
         module subroutine push_r_stackt(stk, x)
-            class(STACK_SIZE_TYPE), intent(inout) :: stk
-            real(8) :: x
+            class(stack_t), intent(inout) :: stk
+            real(8), intent(in) :: x
         end subroutine push_r_stackt
         module subroutine push_all_stackt(stk, z, is_cart)
-            class(STACK_SIZE_TYPE), intent(inout) :: stk
+            class(stack_t), intent(inout) :: stk
             complex(8), intent(in) :: z
             logical, intent(in), optional :: is_cart
         end subroutine push_all_stackt
         module subroutine set_stackt(stk, z, idx)
-            class(STACK_SIZE_TYPE), intent(inout) :: stk
+            class(stack_t), intent(inout) :: stk
             type(rpn_t), intent(in) :: z
             integer, optional, intent(in) :: idx
         end subroutine set_stackt
         module function peek_stackt(stk, idx) result(r)
-            class(STACK_SIZE_TYPE), intent(inout) :: stk
+            class(stack_t), intent(in) :: stk
             integer, intent(in) :: idx 
             type(rpn_t) :: r
         end function peek_stackt
         module function pop_stackt(stk) result(r)
-            class(STACK_SIZE_TYPE), intent(inout) :: stk
+            class(stack_t), intent(inout) :: stk
             type(rpn_t) :: r
         end function pop_stackt
         module subroutine clear_stackt(stk)
-            class(STACK_SIZE_TYPE), intent(inout) :: stk
+            class(stack_t), intent(inout) :: stk
         end subroutine clear_stackt
         module subroutine swap_stackt(stk)
-            class(STACK_SIZE_TYPE), intent(inout) :: stk
+            class(stack_t), intent(inout) :: stk
         end subroutine swap_stackt
         module subroutine rotate_up_stackt(stk)
-            class(STACK_SIZE_TYPE), intent(inout) :: stk
+            class(stack_t), intent(inout) :: stk
         end subroutine rotate_up_stackt
         module subroutine rotate_down_stackt(stk)
-            class(STACK_SIZE_TYPE), intent(inout) :: stk
+            class(stack_t), intent(inout) :: stk
         end subroutine rotate_down_stackt
     end interface
     
@@ -183,36 +168,28 @@ module rpn_stack
             class(rpn_t), intent(in) :: this
             integer :: n
         end function cols_rpns
-        module function is_integer_rpns(this) result(r)
+        pure module function is_integer_rpns(this) result(r)
             class(rpn_t), intent(in) :: this
             logical :: r
         end function is_integer_rpns
-        module function is_cartesian_rpns(this) result(r)
+        pure module function is_cartesian_rpns(this) result(r)
             class(rpn_t), intent(in) :: this
             logical :: r
         end function is_cartesian_rpns
-        module function is_real_rpns(this) result(r)
+        pure module function is_real_rpns(this) result(r)
             class(rpn_t), intent(in) :: this
             logical :: r
         end function is_real_rpns
-        module function is_positive_real_rpns(this) result(r)
-            class(rpn_t), intent(in) :: this
-            logical :: r
-        end function is_positive_real_rpns
-        module function is_nonnegative_real_rpns(this) result(r)
+        pure module function is_nonnegative_real_rpns(this) result(r)
             class(rpn_t), intent(in) :: this
             logical :: r
         end function is_nonnegative_real_rpns
-        module subroutine set_angle_unit_rpns(this, degrees)
-            class(rpn_t), intent(inout) :: this
-            logical, intent(in) :: degrees
-        end subroutine set_angle_unit_rpns
         module function get_value_rpns(this, is_cartesian) result(r)
             class(rpn_t), intent(in)       :: this
             logical, optional, intent(out) :: is_cartesian
             complex(8) :: r
         end function get_value_rpns
-        module subroutine set_value_rpns(this, z, is_cartesian)
+        pure module subroutine set_value_rpns(this, z, is_cartesian)
             class(rpn_t), intent(inout)      :: this
             complex(8), optional, intent(in) :: z
             logical, optional, intent(in)    :: is_cartesian
@@ -256,14 +233,20 @@ module rpn_stack
     ! The value is what the decimal= specifier takes. Point unless asked.
     character(5), private :: decimal = 'POINT'
     
-    integer                  :: nroots = 0
-    type(rpn_t), allocatable :: roots(:)
-    integer, private         :: current_root = 0
+    ! The last whole root taken (^/x): how many roots there are, which one is
+    ! shown, and what gives any of them: the modulus, the angle of the first
+    ! in radians, and the real root where real mode put one in its place
+    integer, private :: nroots = 0
+    integer, private :: current_root = 0
+    real(8), private :: root_s = 0
+    real(8), private :: root_theta0 = 0
+    integer, private :: real_root_at = 0
+    real(8), private :: real_root = 0
     
     character(9), private :: f_large
     character(12), private :: f_large3   ! f_large with a 3-digit exponent
     character(9), private :: f_small
-    integer               :: dec_places = 6
+    integer, private      :: dec_places = 6
     logical, private      :: int_display = .true.   ! whole numbers without places
     logical               :: degrees_mode = .true.
     logical               :: complex_mode = .false.
@@ -313,220 +296,27 @@ module rpn_stack
             type(rpn_t), intent(in) :: b
         end function percent_fr
         
-        module function power_2_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function power_2_fr
+        !! The functions of one number (sin, ln, sqrt, 1/ ...) are rows of a
+        !! table: the names of each, the kernel that works it out, whether
+        !! it takes or gives an angle, and what it is of a matrix.
+        !! function_index is the row a command names, 0 when it names none.
+        module function function_index(name) result(op)
+            character(*), intent(in) :: name
+            integer :: op
+        end function function_index
 
-        module function power_3_fr(a) result(r)
+        !! Function `op` of a, which is in cartesian form
+        module function apply_function(op, a) result(r)
+            integer, intent(in)     :: op
             type(rpn_t), intent(in) :: a
             type(rpn_t) :: r
-        end function power_3_fr
+        end function apply_function
 
-        module function sqrt_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function sqrt_fr
-
-        module function cbrt_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function cbrt_fr
-
-        module function reciprocal_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function reciprocal_fr
-
-        module function conj_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function conj_fr
-    
-        module function len_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function len_fr
-        
-        module function swap_real_imaginary_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function swap_real_imaginary_fr
-        
-        module function chs_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function chs_fr
-        
-        module function sine_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function sine_fr
-
-        module function cosine_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function cosine_fr
-
-        module function tangent_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function tangent_fr
-
-        module function hsine_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function hsine_fr
-
-        module function hcosine_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function hcosine_fr
-
-        module function htangent_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function htangent_fr
-
-        module function asine_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function asine_fr
-
-        module function acosine_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function acosine_fr
-
-        module function atangent_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function atangent_fr
-
-        module function ahsine_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function ahsine_fr
-
-        module function ahcosine_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function ahcosine_fr
-
-        module function ahtangent_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function ahtangent_fr
-
-        module function secant_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function secant_fr
-
-        module function cosecant_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function cosecant_fr
-
-        module function cotangent_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function cotangent_fr
-
-        module function hsecant_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function hsecant_fr
-
-        module function hcosecant_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function hcosecant_fr
-
-        module function hcotangent_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function hcotangent_fr
-
-        module function asecant_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function asecant_fr
-
-        module function acosecant_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function acosecant_fr
-
-        module function acotangent_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function acotangent_fr
-
-        module function ahsecant_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function ahsecant_fr
-
-        module function ahcosecant_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function ahcosecant_fr
-
-        module function ahcotangent_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function ahcotangent_fr
-    
-        module function exp_2_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function exp_2_fr
-
-        module function exp_e_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function exp_e_fr
-
-        module function exp_10_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function exp_10_fr
-
-        module function ln_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function ln_fr
-
-        module function log2_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function log2_fr
-
-        module function lg_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function lg_fr
-
-        module function gamma_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function gamma_fr
-
-        module function w_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            real(8), allocatable    :: r(:)
-        end function w_fr
-
-        module function W(u) result(res)
-            real(8), intent(in)  :: u
-            real(8), allocatable :: res(:)
-        end function W
-
-        module function fact_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function fact_fr
+        !! How function `op` is had of a square matrix: one of MAT_*
+        module function function_of_matrix(op) result(kind)
+            integer, intent(in) :: op
+            integer :: kind
+        end function function_of_matrix
 
         module function ncr_fr(a, b) result(r)
             type(rpn_t), intent(in) :: a, b
@@ -544,16 +334,6 @@ module rpn_stack
             type(rpn_t) :: r
         end function root_fr
         
-        module function next_root_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function next_root_fr
-        
-        module function previous_root_fr(a) result(r)
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function previous_root_fr
-
         module function atangent2_fr(a, b) result(r)
             type(rpn_t), intent(in) :: a
             type(rpn_t), intent(in) :: b
@@ -641,11 +421,6 @@ module rpn_stack
             type(rpn_t), intent(in) :: a, b
             type(rpn_t) :: r
         end function binary_f
-        function unary_f(a) result(r)
-            import
-            type(rpn_t), intent(in) :: a
-            type(rpn_t) :: r
-        end function unary_f
     end interface
         
 end module rpn_stack

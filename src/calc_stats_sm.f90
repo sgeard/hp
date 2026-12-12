@@ -24,12 +24,115 @@ contains
         end if
     end subroutine calculate_stats
 
+    ! A token met while a list is open. `taken` is false for '=' and 'q',
+    ! which are still obeyed: the list is given up (as an open matrix is),
+    ! since nothing else could end the session. `known` is false for what
+    ! cannot be a value of the list.
+    module subroutine list_token(command, taken, known)
+        character(*), intent(in) :: command
+        logical, intent(out)     :: taken, known
+        real(8) :: x, y
+        integer :: idx
+
+        taken = .true.
+        known = .true.
+        select case (command)
+        case ('=', 'q', 'quit')
+            call report_error(command//' ??? list not closed')
+            complex_mode = tmp_cmode
+            call clear_data()
+            in_sequence = 0
+            taken = .false.
+            return
+        end select
+        if (n_seq == 0 .and. command == '{') then
+            ! How a matrix used to be entered: say so and pass it over
+            call report_error('{ ??? a matrix is entered as [ [1 2] [3 4] ]')
+            complex_mode = tmp_cmode
+            mat_entry    = .true.
+            mat_skip     = 2
+            return
+        end if
+        if (n_seq == 0) then
+            call stats%clear()
+            stats_stale = .false.
+        end if
+        if (command == '}') then
+            in_sequence = 2
+            complex_mode = tmp_cmode
+            call calculate_stats
+            return
+        end if
+
+        ! All elements must be the same so either all x or all x,y
+        ! (x;y in comma mode)
+        idx = index(command, value_separator())
+        if (n_seq == 0) seq_is_x = (idx == 0)
+        known = .false.
+        if (seq_is_x .neqv. (idx == 0)) return
+        if (seq_is_x) then
+            if (.not. list_number(command, x)) return
+        else
+            ! a pair is exactly  x,y  -- reject a second separator or a missing half
+            if (index(command(idx+1:), value_separator()) /= 0) return
+            if (.not. list_number(command(1:idx-1), x)) return
+            if (.not. list_number(command(idx+1:), y)) return
+        end if
+        known = .true.
+        call append_value(x_seq, n_seq, x)
+        if (.not. seq_is_x) call append_value(y_seq, n_seq, y)
+        n_seq = n_seq + 1
+        if (verbosity > 0) print *, x_seq(1:n_seq)
+    end subroutine list_token
+
+    ! A number of a list: inf and nan are numbers to read_number, but data
+    ! with one have no statistics
+    function list_number(text, x) result(ok)
+        character(*), intent(in) :: text
+        real(8), intent(inout)   :: x
+        logical :: ok
+        real(8) :: v
+        ok = read_number(text, v)
+        if (ok) ok = abs(v) <= huge(v)
+        if (ok) x = v
+    end function list_number
+
+    ! The results are worked out when one is wanted, not as each value
+    ! joins the data (S): a long total would otherwise sort its data
+    ! afresh for every value
+    module subroutine need_stats()
+        if (.not. stats_stale) return
+        call stats%clear()
+        stats_stale = .false.
+        ! No data, no results: compute_stats would read arrays that are not there
+        if (n_seq == 0) return
+        call compute_stats()
+    end subroutine need_stats
+
+    ! The result called `name`: false when the data give none of that
+    ! name. Only a name that a result can have brings the results up to
+    ! date: every number typed comes this way.
+    module function stat_value(name, v) result(found)
+        character(*), intent(in) :: name
+        real(8), intent(out)     :: v
+        logical :: found
+        character(*), parameter :: NAMES = ' n ux px sx sumx sumx2 minx lqx mx uqx maxx' // &
+            ' uy py sy sumy sumy2 miny lqy my uqy maxy sumxy cov a b corr r2 '
+        v = 0
+        found = index(NAMES, ' '//name//' ') > 0
+        if (.not. found) return
+        call need_stats()
+        found = stats%contains(name)
+        if (found) v = stats%get_value(name)
+    end function stat_value
+
     ! Every result of the data, by name
     subroutine compute_stats()
         real(8) :: sxx, syy, sxy, a
         integer :: n
 
         n = n_seq
+        stats_stale = .false.
         call stats%set('n', real(n,8))
         call column_stats(x_seq(1:n), 'x')
         pairs: block
@@ -92,24 +195,36 @@ contains
         n_seq = n_seq + 1
         xs = stack%pop()
         if (points) ys = stack%pop()
-        call stats%clear()
-        call compute_stats()
+        stats_stale = .true.
 
         if (interactive) call print_total()
     end subroutine add_to_data
 
-    ! The count and the running total, as S and undo show them
+    ! The count and the running total, as S and undo show them. The sums
+    ! are taken here: the other results are not needed for them.
     module subroutine print_total()
-        character(len=:), allocatable :: line
+        character(len=:), allocatable :: line, text
         character(len=12) :: count
         write(count,'(i0)') n_seq
         line = 'n = '//trim(count)
         if (n_seq > 0) then
-            line = line//'  sumx = '//stat_text('sumx')
-            if (.not. seq_is_x) line = line//'  sumy = '//stat_text('sumy')
+            text = shown(column_sum(x_seq(1:n_seq)))
+            line = line//'  sumx = '//text
+            if (.not. seq_is_x) then
+                text = shown(column_sum(y_seq(1:n_seq)))
+                line = line//'  sumy = '//text
+            end if
         end if
         write(6,'(a)') line
     end subroutine print_total
+
+    ! The sum of a column; in finance mode without its binary residue
+    function column_sum(v) result(s)
+        real(8), intent(in) :: v(:)
+        real(8) :: s
+        s = sum(v)
+        if (fin_mode) s = r_decimal_clean(s)
+    end function column_sum
 
     ! v becomes value n + 1 of a, which holds n
     pure subroutine append_value(a, n, v)
@@ -125,6 +240,7 @@ contains
 
     ! 'cls': no data and no results
     module subroutine clear_data()
+        stats_stale = .false.
         n_seq    = 0
         seq_is_x = .true.
         if (allocated(x_seq)) deallocate(x_seq)
@@ -142,11 +258,17 @@ contains
 
         n = size(v)
         call summary_stats(v, mean, median, stddev, lower_q, upper_q)
+        ! The same value throughout: its mean is that value and it has no
+        ! spread, where the sums would leave a rounding residue for both
+        if (minval(v) == maxval(v)) then
+            mean   = v(1)
+            stddev = 0
+        end if
         call stats%set('u'//c, mean)
         call stats%set('p'//c, stddev)
         ! One value has no estimate of its spread
         if (n > 1) call stats%set('s'//c, stddev*sqrt(real(n,8)/(n - 1)))
-        call stats%set('sum'//c, merge(r_decimal_clean(sum(v)), sum(v), fin_mode))
+        call stats%set('sum'//c, column_sum(v))
         call stats%set('sum'//c//'2', sum(v**2))
         call stats%set('min'//c, minval(v))
         call stats%set('lq'//c, lower_q)
@@ -159,12 +281,26 @@ contains
     function stat_text(name) result(text)
         character(*), intent(in) :: name
         character(len=:), allocatable :: text
+        call need_stats()
         if (stats%contains(name)) then
-            call to_string(stats%get_value(name), text)
+            text = shown(stats%get_value(name))
         else
             text = '-'
         end if
     end function stat_text
+
+    ! A value of the data as it is shown. Sums of very large values pass
+    ! the top of the range: such a result is no number, and is refused by
+    ! name (apply_calc), so it is not shown as one
+    function shown(v) result(text)
+        real(8), intent(in) :: v
+        character(len=:), allocatable :: text
+        if (abs(v) <= huge(v)) then
+            call to_string(v, text)
+        else
+            text = 'overflow'
+        end if
+    end function shown
 
     ! The table of results: a row for each, the names to type beside what
     ! they are, and the values in a column for x and one for y. Under it,
@@ -185,6 +321,7 @@ contains
         integer :: i, w, nw
         logical :: two
 
+        call need_stats()
         two = .not. seq_is_x
         nw  = merge(11, 5, two)
         ys  = ''
@@ -269,7 +406,8 @@ contains
         n = size(a)
         m = n/2
         if (mod(n,2) == 0) then
-            r = (a(m) + a(m+1))/2.0d0
+            ! halved first: the sum of two values near the top of the range overflows
+            r = a(m)/2.0d0 + a(m+1)/2.0d0
         else
             m = m + 1
             r = a(m)
@@ -279,19 +417,34 @@ contains
         end if
     end function calc_median
 
-    ! 'a' won't be very big so a simple n**2 algorithm will do
-    subroutine sort(a)
+    ! A merge sort: a long total (100,000 values of S) is sorted each time
+    ! a result is wanted of it
+    pure recursive subroutine sort(a)
         real(8), intent(inout) :: a(:)
-        real(8) :: b(size(a))
-        integer :: i, j
-        logical :: mask(size(a))
-        mask = .true.
-        b = a
-        do i=1,size(a)
-            ! dim=1 gives the scalar location of the minimum unmasked element
-            j = minloc(b, dim=1, mask=mask)
-            a(i) = b(j)
-            mask(j) = .false.
+        real(8), allocatable :: low(:), high(:)
+        integer :: i, j, k
+
+        if (size(a) < 2) return
+        low  = a(1:size(a)/2)
+        high = a(size(a)/2+1:)
+        call sort(low)
+        call sort(high)
+        i = 1
+        j = 1
+        do k = 1, size(a)
+            if (j > size(high)) then
+                a(k) = low(i)
+                i = i + 1
+            else if (i > size(low)) then
+                a(k) = high(j)
+                j = j + 1
+            else if (low(i) <= high(j)) then
+                a(k) = low(i)
+                i = i + 1
+            else
+                a(k) = high(j)
+                j = j + 1
+            end if
         end do
     end subroutine sort
 

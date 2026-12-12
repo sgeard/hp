@@ -14,7 +14,7 @@ module hp_maths
     private
 
     ! Complex unary kernels
-    public :: c_sqrt, c_cbrt, c_pow, c_conj, c_negate, c_swap_reim
+    public :: c_sqrt, c_cbrt, c_pow, c_pow_c, c_conj, c_negate, c_swap_reim
     public :: c_sin,  c_cos,  c_tan,  c_asin,  c_acos,  c_atan
     public :: c_sec,  c_csc,  c_cot,  c_asec,  c_acsc,  c_acot
     public :: c_sinh, c_cosh, c_tanh, c_asinh, c_acosh, c_atanh
@@ -44,6 +44,13 @@ module hp_maths
             real(real64), intent(in)    :: x
             complex(real64)             :: w
         end function c_pow
+        ! z**w for a complex exponent: exp(w ln z), the principal value.
+        ! 0**w is 0 when the real part of w is positive and has no value
+        ! (an Infinity, which the calculator refuses) otherwise.
+        pure module function c_pow_c(z, w) result(r)
+            complex(real64), intent(in) :: z, w
+            complex(real64)             :: r
+        end function c_pow_c
 
         ! --- sign / parts ---
         pure module function c_conj(z) result(w)

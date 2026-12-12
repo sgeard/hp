@@ -6,7 +6,7 @@
 !!
 !! This separation exists for a portability reason as much as a structural one.
 !! When `apply_command` was an internal procedure of `program hp15c`, passing it
-!! as a procedure argument to `llist%iterate` forced gfortran/flang to build a
+!! as a procedure argument to the token list forced gfortran/flang to build a
 !! stack trampoline (executable code on the stack carrying the host static
 !! chain). Android (W^X / SELinux) forbids an executable stack, so that build
 !! could never run there. As a module procedure with its state reached by
@@ -15,9 +15,6 @@
 !! Rule for anything added here later: dispatch targets stay module procedures;
 !! never register an internal procedure as a command action.
 
-#if (defined(__GFORTRAN__) || defined(__flang__)) && !defined(NO_PDT)
-#   define NO_PDT
-#endif
 
 module calc_state
     use rpn_stack, rpn_s_init => init
@@ -28,13 +25,8 @@ module calc_state
     private
 
     ! ---- hoisted calculator state (module-private) --------------------------
-    ! A stack of size 5 (x,y,z,s,t). The flang/Android build uses the
-    ! non-parameterised stack_t; ifx/gfortran use the PDT form.
-#ifdef NO_PDT
+    ! A stack of size 5 (x,y,z,s,t)
     type(stack_t)        :: stack
-#else
-    type(stack_t(5))     :: stack
-#endif
     integer, parameter   :: MEM_I = 10             !! the index memory, i
     type(rpn_t)          :: mem(0:MEM_I) = rpn_t()
     logical              :: flags(0:9) = .false.   !! sf, cf, fs?, fc?
@@ -44,6 +36,7 @@ module calc_state
     ! Sequence entry: in_sequence is 0 (none), 1 (collecting), 2 (just closed).
     integer              :: in_sequence = 0
     logical              :: stats_pending = .false. !! a table of results not yet shown
+    logical              :: stats_stale = .false.   !! the data have changed since the results were worked out
     integer              :: n_seq = 0
     logical              :: seq_is_x = .true.
     logical              :: tmp_cmode
@@ -57,12 +50,9 @@ module calc_state
         integer              :: n = 0
         logical              :: is_x = .true.
         type(amap_t)         :: stats
+        logical              :: stale = .false.
     end type data_t
-#ifdef NO_PDT
     type(stack_t)        :: was_stack, before_stack
-#else
-    type(stack_t(5))     :: was_stack, before_stack
-#endif
     type(data_t)         :: was_data, before_data
     logical              :: was_set = .false., before_set = .false.
 
@@ -131,7 +121,7 @@ module calc_state
 
     ! ---- public API: the only surface the driver sees -----------------------
     public :: state_init        !! Populate constants, stack legend, default modes
-    public :: apply_command     !! Dispatch one command token (matches llist command_fun)
+    public :: apply_command     !! Dispatch one command token
     public :: help              !! Print the help text
     public :: show_stack        !! Print the stack honouring verbose mode
     public :: report_after_arg  !! End-of-expression reporting (command-line path)
@@ -251,8 +241,8 @@ module calc_state
         module subroutine fin_tidy_x()
         end subroutine fin_tidy_x
 
-        module subroutine invoke_unary(action, command)
-            procedure(unary_f), pointer, intent(in) :: action
+        module subroutine invoke_unary(op, command)
+            integer, intent(in)      :: op   !! a row of the function table
             character(*), intent(in) :: command
         end subroutine invoke_unary
 
@@ -359,8 +349,8 @@ module calc_state
             character(*), intent(in) :: command
         end subroutine eigen_values
 
-        module function matrix_function(action, command) result(done)
-            procedure(unary_f), pointer, intent(in) :: action
+        module function matrix_function(op, command) result(done)
+            integer, intent(in)      :: op   !! a row of the function table
             character(*), intent(in) :: command
             logical :: done
         end function matrix_function
@@ -370,11 +360,6 @@ module calc_state
             character(*), intent(in) :: command
             logical :: done
         end function matrix_unary
-
-        pure module function identity(n) result(a)
-            integer, intent(in) :: n
-            complex(8) :: a(n,n)
-        end function identity
 
         module subroutine matrix_begin()
         end subroutine matrix_begin
@@ -395,6 +380,20 @@ module calc_state
         module subroutine add_to_data(command)
             character(*), intent(in) :: command
         end subroutine add_to_data
+
+        module subroutine list_token(command, taken, known)
+            character(*), intent(in) :: command
+            logical, intent(out)     :: taken, known
+        end subroutine list_token
+
+        module function stat_value(name, v) result(found)
+            character(*), intent(in) :: name
+            real(8), intent(out)     :: v
+            logical :: found
+        end function stat_value
+
+        module subroutine need_stats()
+        end subroutine need_stats
 
         module subroutine print_total()
         end subroutine print_total

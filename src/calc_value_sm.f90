@@ -10,7 +10,6 @@ contains
     module subroutine toggle_degrees_mode(new_mode)
         logical, intent(in) :: new_mode
         integer    :: i
-        type(rpn_t) :: rz
 
         ! Only do something if the modes are different
         if (new_mode .eqv. degrees_mode) return
@@ -18,24 +17,31 @@ contains
         degrees_mode = .not. degrees_mode
 
         ! Convert all polar complex numbers
-        ! 1) In the stack
-        do i=1,stack%get_size()
-            rz = stack%peek(i)
-            call update_angle_unit(rz)
-            call stack%set(rz,i)
-        end do
+        ! 1) In the stack, and in the copies of it that undo keeps: they are
+        ! the same values, and left alone they would come back with an angle
+        ! in the other unit (and the change of unit would pass for the last
+        ! calculation, which undo would then put back instead)
+        call update_stack_angles(stack)
+        if (was_set)    call update_stack_angles(was_stack)
+        if (before_set) call update_stack_angles(before_stack)
 
         ! 2) in memory
         do i=lbound(mem,1),ubound(mem,1)
             call update_angle_unit(mem(i))
         end do
 
-        ! 3) in multiple roots
-        do i=1,nroots
-            call update_angle_unit(roots(i))
-        end do
-
     end subroutine toggle_degrees_mode
+
+    subroutine update_stack_angles(stk)
+        type(stack_t), intent(inout)    :: stk
+        integer     :: i
+        type(rpn_t) :: rz
+        do i=1,stk%get_size()
+            rz = stk%peek(i)
+            call update_angle_unit(rz)
+            call stk%set(rz,i)
+        end do
+    end subroutine update_stack_angles
 
     subroutine update_angle_unit(rz)
         type(rpn_t), intent(inout) :: rz
@@ -359,9 +365,12 @@ contains
         y = us%get_value()
         zs = stack%pop()
         if (fin_mode) then
-            r = r_decimal_clean(y%re - r_decimal_clean(floor(r_decimal_clean(y%re/x%re))*x%re))
+            r = r_decimal_clean(y%re - r_decimal_clean(whole_part(r_decimal_clean(y%re/x%re), 'floor')*x%re))
         else
-            r = modulo(y%re, x%re)
+            ! mod and a step, not modulo: ifx loses its accuracy for a
+            ! large y (1e16 3 mod gave 0)
+            r = mod(y%re, x%re)
+            if (r /= 0 .and. (r < 0 .neqv. x%re < 0)) r = r + x%re
         end if
         call us%set_value(cmplx(r, 0, 8), is_cartesian=.true.)
         call stack%set(us)
@@ -380,37 +389,31 @@ contains
 
         call unit_to%set_angle(degrees_mode)
         if (.not. require_operands(1, command)) return
-        q = convert_unit(command, 0.0d0, unit_to)
+        z = stack%peek(1)
+        is_cart = z%is_cartesian() .or. .not. complex_mode
+        if (.not. is_cart) z = to_cartesian(z)
+        old = z%get_value()
+        ! The real part converted: it says whether the unit can be
+        ! converted, and is the answer when x is real
+        q = convert_unit(command, old%re, unit_to)
         if (.not. q%ok()) then
             call report_error(command//' ??? '//q%reason())
             return
         end if
-        z = stack%peek(1)
         if (complex_mode) then
-            is_cart = z%is_cartesian()
-            if (.not. is_cart) then
-                z = to_cartesian(z)
-            end if
-            old = z%get_value()
             w = convert_unit_c(command, old, unit_to)
-            call z%set_value(w)
-            if (.not. is_cart) then
-                z = to_polar(z)
-            end if
         else
-            old = z%get_value()
-            q = convert_unit(command, old%re, unit_to)
             w = cmplx(q%value, old%im, 8)
-            call z%set_value(w)
         end if
+        call z%set_value(w)
+        if (.not. is_cart) z = to_polar(z)
         call stack%set(z)
 
         ! Confirm only a real conversion (in complex mode both parts are checked)
         if (interactive .and. old%im == 0 .and. w%im == 0) then
-            q = convert_unit(command, old%re, unit_to)
             call to_string(old%re, s_old)
             call to_string(q%value, s_new)
-            write(6,'(a)') s_old//' '//command//' = '//s_new//' '//q%label()
+            if (abs(q%value) <= huge(q%value)) write(6,'(a)') s_old//' '//command//' = '//s_new//' '//q%label()
         end if
     end subroutine apply_unit
 

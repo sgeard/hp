@@ -245,8 +245,15 @@ hp "2 10 ^x =" -> 1024
 hp "2 0.5 ^x =" -> 1.414214
 ```
 
-The exponent must be real: the imaginary part of a complex exponent is
-ignored. A whole-number exponent is worked out by multiplying, so it is
+The exponent may be complex: y to the power x is then e to the power
+x·ln y, the principal value.
+
+```
+hp -c "i i ^x =" -> 0.207880
+hp -c "e i pi * ^x =" -> -1
+```
+
+A whole-number exponent is worked out by multiplying, so it is
 exact where the multiplication is.
 
 ### Root
@@ -468,6 +475,19 @@ In real mode angles are in degrees unless `radians` is set; see
 [Angles](#angles). In complex mode the trigonometric functions always work in
 radians.
 
+In degrees the functions are exact at the quarter turns, where the answer
+is 0, 1 or −1: the angle is first reduced to less than a turn, which loses
+nothing.
+
+```
+hp "90 cos =" -> 0
+hp "180 sin =" -> 0
+hp "1e15 90 * cos =" -> 1
+```
+
+In radians π is not exact, and neither is the result: `radians pi 2 / cos`
+gives about 6 × 10⁻¹⁷, not 0.
+
 #### sin
 <!-- topics: sin sine -->
 
@@ -490,8 +510,14 @@ hp "60 cos =" -> 0.500000
 hp "45 tan =" -> 1
 ```
 
-At 90° the tangent is infinite, but 90° in radians is not exact, so hp
-gives a very large number instead (about 1.6 × 10¹⁶).
+At 90° the tangent is infinite. hp gives a very large number instead
+(about 1.6 × 10¹⁶), as it does for `sec`, `csc` and `cot` where they are
+infinite, so that an expression which passes through such a value still
+comes out, here the tangent of 90° + 1° from the tangents of each:
+
+```
+hp "90 tan 1 tan + 1 90 tan 1 tan * - / =" -> -57.289962
+```
 
 #### sec
 <!-- topics: sec secant -->
@@ -586,10 +612,11 @@ hp "2 acsc =" -> 30
 #### acot
 <!-- topics: acot -->
 
-The inverse cotangent, atan(1/x).
+The inverse cotangent, atan(1/x); of 0 it is a right angle.
 
 ```
 hp "1 acot =" -> 45
+hp "0 acot =" -> 90
 ```
 
 ### Hyperbolic
@@ -742,7 +769,8 @@ hp "10 3 ncr =" -> 120
 #### npr
 <!-- topics: npr permutations -->
 
-`y x npr` is the number of ordered choices of x things from y.
+`y x npr` is the number of ordered choices of x things from y. Neither
+may be negative. It is 0 when x > y.
 
 ```
 hp "10 3 npr =" -> 720
@@ -1271,9 +1299,9 @@ asin 2 = `1.570796+1.316958i` radians. `sin` converts both parts back, so
 number (a list of x values) or a pair `x,y` (a list of points, for
 regression); a list must be all one or the other. When the list ends hp
 shows a table of results: what each is, the name to type for it, and its
-value. Only plain numbers go in a list: a constant such as `pi` is an error
-there, and the list carries on without it. A list with nothing in it gives
-`empty set { } -- no statistics`.
+value. Only plain numbers go in a list: a constant such as `pi`, or `inf` or
+`nan`, is an error there, and the list carries on without it. A list with
+nothing in it gives `empty set { } -- no statistics`.
 
 ```
 $ hp
@@ -2513,7 +2541,8 @@ hp "prgm lbl .f sq 1 - * 1 - rtn prgm 1 2 solve .f =" -> 1.324718
 
 The value it leaves must be real (`solve .f ??? needs a real value` if not).
 A function may use the memories, and anything else a program can do except
-`stop`.
+`stop`. It may itself use `solve` and `integ`, as a double integral does, to
+eight deep (`nested too deep` beyond that).
 
 `solve` is also a step of a program. This one gives the square root of x by
 solving t^2 - x = 0 for t between 0 and x + 1:
@@ -2757,8 +2786,7 @@ hp "1e16 1 + 1e16 - =" -> 0
 ```
 
 The same happens inside functions near their awkward points: `tan` close to
-90°, `acos` close to 1, and `W` close to −1/e (within 10⁻⁸ of −1/e hp
-returns exactly −1, the value at the branch point).
+90°, `acos` close to 1, and `W` close to −1/e (see The W function).
 
 The statistics take the mean first and then the spread about it, so data
 whose spread is small compared with their size keep their digits:
@@ -2790,12 +2818,13 @@ in the value; `verbose` shows it.
 ### Overflow and division by zero
 <!-- topics: overflow infinity nan -->
 
-hp never leaves `Infinity` or `NaN` on the stack. A command whose result is
+hp never leaves `Infinity` or `NaN` on the stack or in a memory. A command whose result is
 too large for double precision, or is not defined (`0 ln`), is refused as
 `??? out of range`, and the stack is left as it was. A number typed that is
 too large is not accepted either (`1e400 ???`). 170! is the largest
 factorial that fits. Division by zero is an error of its own
-(`/ ??? division by zero`), again leaving the stack as it was.
+(`/ ??? division by zero`), again leaving the stack as it was. The memory
+commands (`m1*`, `m1/`) refuse in the same way and leave the memory alone.
 
 After the message x is what it was before the command:
 
@@ -2807,11 +2836,19 @@ hp "fix0 171 ! =" -> 171
 ### The W function
 <!-- topics: lambertw w -->
 
-`W` is found by Newton–Raphson iteration, stopped when a step is smaller
-than 10⁻¹⁰; since the steps shrink quadratically, the result is good to
-about the last digit shown at `fix9`. For −1/e < x < 0 the second root is
-found after the first has been divided out. Arguments within 10⁻⁹ of 0 return
-exactly 0.
+Each root of `W` is found inside an interval known to hold it, by Halley's
+iteration with the interval halved whenever a step would leave it, so an
+answer is always reached: from 10⁻³⁰⁰ to the largest number, and on both
+branches. The result is good to the last digit or two of double precision,
+except close to −1/e. There the two roots run together, as −1 ± √(2(e·x + 1)),
+and a change in the last digit of x moves them a great deal: at
+x = −0.36787944 the roots −0.99992 and −1.00008 are only as good as the
+eight digits typed.
+
+```
+hp "1e300 W =" -> 684.247209
+hp "1e-10 W =" -> 100.000000E-12
+```
 
 ## Running hp
 <!-- topics: running cli commandline options -->
@@ -2834,8 +2871,8 @@ Without `=` at the end, hp goes on to read lines from the keyboard.
 Run without an expression, hp prints the stack and a `::` prompt, and
 applies each line typed. It can also read commands from a pipe or a file.
 Unit conversions typed on a line of their own confirm themselves. A line,
-or an expression given as an argument, can be up to 1000 characters; what
-is beyond that is not read.
+or an expression given as an argument, can be any length, and a tab
+separates as a space does. If the input cannot be read, hp ends.
 
 The mode commands can also be typed in capitals: `DEGREES`, `RADIANS`,
 `COMPLEX`, `REAL`, `VERBOSE`, `TERSE`, and `DEG`, `RAD`, `XY`, `CLX`, `CL`,
@@ -2853,8 +2890,8 @@ The mode commands can also be typed in capitals: `DEGREES`, `RADIANS`,
 | `-np` | no prompt (for scripts and pipes) |
 | `-w` | for the window: see below |
 | `-d` | show each token as it is applied, for debugging |
-| `-h` | print the help summary and stop |
-| `-V` | print the build stamp and stop |
+| `-h`, `--help` | print the help summary and stop |
+| `-V`, `--version` | print the build stamp and stop |
 
 Options take effect where they appear, so put them before the expression.
 Anything else that starts with `-` is taken as part of the expression.

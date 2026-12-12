@@ -1,40 +1,25 @@
 ! Implementation code for stack
 submodule (rpn_stack) stack_sm
-    use numerical
-    use AVD, T1=>avd_d1
-
     use iso_fortran_env, only: output_unit
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
 
-    ! See rpn_stack.f90: gfortran/flang self-select the fixed-size (non-PDT)
-    ! implementation from the compiler's own predefined macro.
-#if (defined(__GFORTRAN__) || defined(__flang__)) && !defined(NO_PDT)
-#   define NO_PDT
-#endif
-
-#ifdef NO_PDT
-#   define STACK_SIZE_TYPE stack_t
-#else
-#   define STACK_SIZE_TYPE stack_t(*)
-#endif
-
 contains
 
     module subroutine set_legend_stackt(stk, legend)
-        class(STACK_SIZE_TYPE), intent(inout) :: stk
+        class(stack_t), intent(inout) :: stk
         character(len=2), intent(in)     :: legend(:)
         stk%legend = legend
     end subroutine set_legend_stackt
 
-    module function get_size_stackt(stk) result(r)
-        class(STACK_SIZE_TYPE), intent(in) :: stk
+    pure module function get_size_stackt(stk) result(r)
+        class(stack_t), intent(in) :: stk
         integer :: r
         r = stk%high_water
     end function get_size_stackt
 
-    module function same_stackt(stk, other) result(r)
-        class(STACK_SIZE_TYPE), intent(in) :: stk, other
+    pure module function same_stackt(stk, other) result(r)
+        class(stack_t), intent(in) :: stk, other
         logical :: r
         integer :: i
         r = stk%high_water == other%high_water
@@ -46,8 +31,8 @@ contains
 
     ! No level holds an Infinity or a NaN, in either part of a number or in
     ! any element of a matrix
-    module function finite_stackt(stk) result(r)
-        class(STACK_SIZE_TYPE), intent(in) :: stk
+    pure module function finite_stackt(stk) result(r)
+        class(stack_t), intent(in) :: stk
         logical :: r
         integer :: i
         r = .true.
@@ -77,7 +62,7 @@ contains
     end function same_value
 
     module subroutine print_stackt(stk, ve_mode)
-        class(STACK_SIZE_TYPE), intent(in) :: stk
+        class(stack_t), intent(in) :: stk
         logical, intent(in)           :: ve_mode
         integer :: i
         if (ve_mode) then
@@ -91,8 +76,8 @@ contains
     end subroutine print_stackt
     
     module subroutine push_stackt(stk, z)
-        class(STACK_SIZE_TYPE), intent(inout) :: stk
-        type(rpn_t) :: z
+        class(stack_t), intent(inout) :: stk
+        type(rpn_t), intent(in) :: z
         integer :: i
         do i=stk%ssize,2,-1
             stk%sdata(i) = stk%sdata(i-1)
@@ -103,32 +88,26 @@ contains
     end subroutine push_stackt
     
     module subroutine push_r_stackt(stk, x)
-        class(STACK_SIZE_TYPE), intent(inout) :: stk
-        real(8) :: x
+        class(stack_t), intent(inout) :: stk
+        real(8), intent(in) :: x
         type(rpn_t) :: z
         z = rpn_t(cmplx(x,0.0d0,8))
         call stk%push_stackt(z)
     end subroutine push_r_stackt
     
     module subroutine push_all_stackt(stk, z, is_cart)
-        class(STACK_SIZE_TYPE), intent(inout) :: stk
+        class(stack_t), intent(inout) :: stk
         complex(8), intent(in) :: z
         logical, intent(in), optional :: is_cart
-        integer :: i
-        do i=stk%ssize,2,-1
-            stk%sdata(i) = stk%sdata(i-1)
-        end do
         if (present(is_cart)) then
-            call stk%set(rpn_t(z,is_cart))
+            call stk%push_stackt(rpn_t(z,is_cart))
         else
-            call stk%set(rpn_t(z))
+            call stk%push_stackt(rpn_t(z))
         end if
-        if (stk%high_water < stk%ssize) &
-            stk%high_water = stk%high_water + 1
     end subroutine push_all_stackt
 
     module subroutine set_stackt(stk, z, idx)
-        class(STACK_SIZE_TYPE), intent(inout) :: stk
+        class(stack_t), intent(inout) :: stk
         type(rpn_t), intent(in) :: z
         integer, optional, intent(in) :: idx
         if (present(idx)) then
@@ -139,7 +118,7 @@ contains
     end subroutine set_stackt
     
     module function peek_stackt(stk, idx) result(r)
-        class(STACK_SIZE_TYPE), intent(inout) :: stk
+        class(stack_t), intent(in) :: stk
         integer, intent(in) :: idx 
         type(rpn_t) :: r
         if (idx >= 1 .and. idx <= stk%ssize) then
@@ -151,7 +130,7 @@ contains
     end function peek_stackt
     
     module function pop_stackt(stk) result(r)
-        class(STACK_SIZE_TYPE), intent(inout) :: stk
+        class(stack_t), intent(inout) :: stk
         type(rpn_t) :: r
         integer :: i
         r = stk%sdata(1)
@@ -164,7 +143,7 @@ contains
     end function pop_stackt
     
     module subroutine clear_stackt(stk)
-        class(STACK_SIZE_TYPE), intent(inout) :: stk
+        class(stack_t), intent(inout) :: stk
         integer :: i
         do i=1,stk%ssize
             stk%sdata(i) = rpn_t()
@@ -173,7 +152,7 @@ contains
     end subroutine clear_stackt
     
     module subroutine swap_stackt(stk)
-        class(STACK_SIZE_TYPE), intent(inout) :: stk
+        class(stack_t), intent(inout) :: stk
         type(rpn_t) :: z
         if (stk%high_water < 2) return
         z = stk%sdata(1)
@@ -182,7 +161,7 @@ contains
     end subroutine swap_stackt
     
     module subroutine rotate_up_stackt(stk)
-        class(STACK_SIZE_TYPE), intent(inout) :: stk
+        class(stack_t), intent(inout) :: stk
         type(rpn_t) :: z
         if (stk%high_water < 2) return
         z = stk%pop()
@@ -191,7 +170,7 @@ contains
     end subroutine rotate_up_stackt
     
     module subroutine rotate_down_stackt(stk)
-        class(STACK_SIZE_TYPE), intent(inout) :: stk
+        class(stack_t), intent(inout) :: stk
         type(rpn_t) :: z
         if (stk%high_water < 2) return
         z = stk%peek(stk%high_water)
@@ -208,14 +187,36 @@ submodule (rpn_stack) rpn_sm
     use hp_maths
     implicit none
 
-    ! Opaque context for the Lambert-W Newton-Raphson callbacks: carries the
-    ! operand u (and, for the second branch, the first solution s) so the
-    ! callbacks can be module procedures instead of internal closures. flang
-    ! then emits no stack trampoline (Android forbids an executable stack).
-    type :: w_ctx_t
-        real(8) :: u
-        real(8) :: s = 0.0d0
-    end type w_ctx_t
+    ! ---- the functions of one number: a table of them ---------------------
+    ! A kernel is a pure function of a complex value, in hp_maths or (the
+    ! few with a real case of their own) at the end of this submodule.
+    abstract interface
+        pure function kernel_f(z) result(w)
+            import :: real64
+            complex(real64), intent(in) :: z
+            complex(real64)             :: w
+        end function kernel_f
+    end interface
+
+    integer, parameter :: ANGLE_NONE = 0   ! neither takes nor gives an angle
+    integer, parameter :: ANGLE_IN   = 1   ! of an angle (sin)
+    integer, parameter :: ANGLE_OUT  = 2   ! gives an angle (asin)
+    integer, parameter :: CALC = 9         ! in `exact`: no exact value, work it out
+
+    type op_t
+        character(8) :: names(3) = ''
+        procedure(kernel_f), pointer, nopass :: f => null()
+        integer :: angle = ANGLE_NONE
+        integer :: mat   = MAT_NONE
+        ! a circular function at 0, 1, 2 and 3 quarter turns, where that is
+        ! exactly 0, 1 or -1
+        integer :: exact(0:3) = CALC
+        ! not a kernel: a step (+1, -1) round the roots last taken
+        integer :: root_step = 0
+    end type op_t
+
+    type(op_t) :: ops(64)
+    integer    :: nops = 0
 
 contains
 
@@ -308,21 +309,21 @@ contains
         str = trim(adjustl(s))
     end subroutine to_string
 
-    module function is_integer_rpns(this) result(r)
+    pure module function is_integer_rpns(this) result(r)
         class(rpn_t), intent(in) :: this
         logical :: r
         real(8) :: x
         x = this%zdata%re
-        r = (abs(nint(x)-x) < eps .and. abs(this%zdata%im) < eps)
+        r = (abs(anint(x)-x) < eps .and. abs(this%zdata%im) < eps)
     end function is_integer_rpns
 
-    module function is_cartesian_rpns(this) result(r)
+    pure module function is_cartesian_rpns(this) result(r)
         class(rpn_t), intent(in) :: this
         logical :: r
         r = this%is_cart
     end function is_cartesian_rpns
 
-    module function is_real_rpns(this) result(r)
+    pure module function is_real_rpns(this) result(r)
         class(rpn_t), intent(in) :: this
         logical :: r
         r = this%zdata%im == 0 .and. .not. allocated(this%mat)
@@ -366,25 +367,11 @@ contains
         if (allocated(this%mat)) n = size(this%mat, 2)
     end function cols_rpns
 
-    module function is_positive_real_rpns(this) result(r)
-        class(rpn_t), intent(in) :: this
-        logical :: r
-        r = this%zdata%im == 0 .and. this%zdata%re > 0 .and. .not. allocated(this%mat)
-    end function is_positive_real_rpns
-
-    module function is_nonnegative_real_rpns(this) result(r)
+    pure module function is_nonnegative_real_rpns(this) result(r)
         class(rpn_t), intent(in) :: this
         logical :: r
         r = this%zdata%im == 0 .and. this%zdata%re >= 0 .and. .not. allocated(this%mat)
     end function is_nonnegative_real_rpns
-
-    module subroutine set_angle_unit_rpns(this, degrees)
-        class(rpn_t), intent(inout) :: this
-        logical, intent(in) :: degrees
-        if (.not. this%is_cart) then
-            this%zdata%im = this%zdata%im*merge(to_deg, to_rad, degrees)
-        end if
-    end subroutine set_angle_unit_rpns
 
     module function get_value_rpns(this, is_cartesian) result(r)
         class(rpn_t), intent(in)       :: this
@@ -396,7 +383,7 @@ contains
         end if
     end function get_value_rpns
 
-    module subroutine set_value_rpns(this, z, is_cartesian)
+    pure module subroutine set_value_rpns(this, z, is_cartesian)
         class(rpn_t), intent(inout)      :: this
         complex(8), optional, intent(in) :: z
         logical, optional, intent(in)    :: is_cartesian
@@ -420,96 +407,55 @@ contains
         end if
     end subroutine set_to_rpns
 
+    ! a and b combined by `op` (+ - * /). Both are worked on in cartesian
+    ! form, and the result is given the form of a.
+    function combined(a, b, op) result(r)
+        class(rpn_t), intent(in) :: a
+        type(rpn_t), intent(in)  :: b
+        character(1), intent(in) :: op
+        type(rpn_t) :: r
+        type(rpn_t) :: s
+        r = to_cartesian(a)
+        s = to_cartesian(b)
+        select case (op)
+        case ('+')
+            r%zdata = r%zdata + s%zdata
+        case ('-')
+            r%zdata = r%zdata - s%zdata
+        case ('*')
+            r%zdata = r%zdata * s%zdata
+        case ('/')
+            r%zdata = r%zdata / s%zdata
+        end select
+        if (.not. a%is_cartesian()) r = to_polar(r)
+    end function combined
+
     module function add_rpns(a, b) result(r)
         class(rpn_t), intent(in) :: a
         type(rpn_t), intent(in)  :: b
         type(rpn_t) :: r
-        type(rpn_t) :: s
-        logical :: is_cart
-        is_cart = a%is_cartesian() ! The output will be set to this
-        if (a%is_cartesian()) then
-            r = a
-        else
-            r = to_cartesian(a)
-        end if
-        if (b%is_cartesian()) then
-            r%zdata = r%zdata + b%zdata
-        else
-            s = to_cartesian(b)
-            r%zdata = r%zdata + s%zdata
-        end if
-        if (.not. is_cart) then
-            r = to_polar(r)
-        end if
+        r = combined(a, b, '+')
     end function add_rpns
-    
+
     module function subtract_rpns(a, b) result(r)
         class(rpn_t), intent(in) :: a
         type(rpn_t), intent(in)  :: b
         type(rpn_t) :: r
-        type(rpn_t) :: s
-        logical :: is_cart
-        is_cart = a%is_cartesian() ! The output will be set to this
-        if (a%is_cartesian()) then
-            r = a
-        else
-            r = to_cartesian(a)
-        end if
-        if (b%is_cartesian()) then
-            r%zdata = r%zdata - b%zdata
-        else
-            s = to_cartesian(b)
-            r%zdata = r%zdata - s%zdata
-        end if
-        if (.not. is_cart) then
-            r = to_polar(r)
-        end if
+        r = combined(a, b, '-')
     end function subtract_rpns
-    
+
     module function multiply_rpns(a, b) result(r)
         class(rpn_t), intent(in) :: a
         type(rpn_t), intent(in)  :: b
         type(rpn_t) :: r
-        type(rpn_t) :: s
-        logical :: is_cart
-        is_cart = a%is_cartesian() ! The output will be set to this
-        if (a%is_cartesian()) then
-            r = a
-        else
-            r = to_cartesian(a)
-        end if
-        if (b%is_cartesian()) then
-            r%zdata = r%zdata * b%zdata
-        else
-            s = to_cartesian(b)
-            r%zdata = r%zdata * s%zdata
-        end if
-        if (.not. is_cart) then
-            r = to_polar(r)
-        end if
+        r = combined(a, b, '*')
     end function multiply_rpns
-    
+
     module function divide_rpns(a, b) result(r)
         class(rpn_t), intent(in) :: a
         type(rpn_t), intent(in)  :: b
         type(rpn_t) :: r
-        type(rpn_t) :: s
-        logical :: is_cart
-        is_cart = a%is_cartesian() ! The output will be set to this
-        if (a%is_cartesian()) then
-            r = a
-        else
-            r = to_cartesian(a)
-        end if
-        if (b%is_cartesian()) then
-            r%zdata = r%zdata / b%zdata
-        else
-            s = to_cartesian(b)
-            r%zdata = r%zdata / s%zdata
-        end if
-        if (.not. is_cart) then
-            r = to_polar(r)
-        end if
+        r = combined(a, b, '/')
     end function divide_rpns
     
     module function power_rpns(this, x) result(r)
@@ -538,8 +484,8 @@ contains
         if (.not. stk_z%is_cartesian()) then
             s = stk_z%zdata%re
             theta = stk_z%zdata%im * merge(to_rad,1.0d0,degrees_mode)
-            r%zdata%re = round(s * cos(theta))
-            r%zdata%im = round(s * sin(theta))
+            r%zdata%re = s * round(cos(theta))
+            r%zdata%im = s * round(sin(theta))
             r%is_cart = .true.
         else
             r = stk_z
@@ -560,7 +506,7 @@ contains
             complex(8), intent(in) :: z
             real(8) :: r
             real(8) :: theta
-            r = sqrt(real(z * conjg(z),8))
+            r = abs(z)
             theta = atan2(aimag(z), real(z))
             to_polar_internal%re = r
             to_polar_internal%im = theta * merge(1/to_rad,1.0d0,degrees_mode)
@@ -607,79 +553,23 @@ contains
         type(rpn_t), intent(in) :: a
         type(rpn_t), intent(in) :: b
         type(rpn_t) :: r
-        r = a * b / rpn_t(cmplx(100.0d0,0.0d0,8))
+        ! Divided first: 1e308 10 % is 1e307, though 1e308 * 10 overflows
+        r = a * (b / rpn_t(cmplx(100.0d0,0.0d0,8)))
     end function percent_fr
 
+    ! y**x. A real exponent goes by power_rpns (a whole one multiplies);
+    ! an exponent with an imaginary part by the complex power. The operands
+    ! are cartesian (invoke_binary sees to it).
     module function power_fr(a, b) result(r)
         type(rpn_t), intent(in) :: a
         type(rpn_t), intent(in) :: b
         type(rpn_t) :: r
-        r = a ** real(b%zdata)
-    end function power_fr
-    
-    module function power_2_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = a ** 2.0d0
-    end function power_2_fr
-
-    module function power_3_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = a ** 3.0d0
-    end function power_3_fr
-
-    module function sqrt_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        call r%set_value(c_sqrt(a%zdata))
-    end function sqrt_fr
-
-    module function cbrt_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        ! A real operand has a real cube root; the principal complex branch
-        ! would turn -8 into (1,1.732) instead of -2
-        if (a%is_real()) then
-            call r%set_value(cmplx(r_cbrt(a%zdata%re),0,8))
+        if (b%zdata%im == 0) then
+            r = a ** real(b%zdata)
         else
-            call r%set_value(c_cbrt(a%zdata))
+            r = rpn_t(c_pow_c(a%zdata, b%zdata))
         end if
-    end function cbrt_fr
-
-    module function reciprocal_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(1.0d0)/a
-    end function reciprocal_fr
-
-    module function conj_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = a
-        call r%set_value(c_conj(a%zdata))
-    end function conj_fr
-    
-    module function len_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        type(rpn_t) :: s
-        s = a * conj_fr(a)
-        r = rpn_t(cmplx(sqrt(real(s%zdata%re,8)),0.0d0,8))
-    end function len_fr
-    
-    module function swap_real_imaginary_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = a
-        call r%set_value(c_swap_reim(a%zdata))
-    end function swap_real_imaginary_fr
-    
-    module function chs_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_negate(a%zdata))
-    end function chs_fr
+    end function power_fr
     
     ! Factor taking a circular-trig argument from the user's angle unit to
     ! radians. Complex mode always works in radians, as on the HP-15C.
@@ -688,348 +578,213 @@ contains
         s = merge(to_rad, 1.0d0, degrees_mode .and. .not. complex_mode)
     end function trig_to_rad
 
-    module function sine_fr(a) result(r)
+    ! The argument of a circular function, in radians. A real angle in
+    ! degrees is first reduced to less than a turn, which is exact, and if
+    ! it is then a whole number of quarter turns `quarter` says how many
+    ! (0 to 3): the function is there exactly 0, 1 or -1, which the
+    ! conversion to radians cannot give (90 cos was 6.1E-17). Otherwise
+    ! quarter is -1.
+    pure subroutine trig_argument(a, z, quarter)
         type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_sin(a%zdata * trig_to_rad()))
-    end function sine_fr
+        complex(8), intent(out) :: z
+        integer, intent(out)    :: quarter
+        real(8) :: r
 
-    module function cosine_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_cos(a%zdata * trig_to_rad()))
-    end function cosine_fr
-
-    module function tangent_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_tan(a%zdata * trig_to_rad()))
-    end function tangent_fr
-
-    module function hsine_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_sinh(a%zdata))
-    end function hsine_fr
-
-    module function hcosine_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_cosh(a%zdata))
-    end function hcosine_fr
-
-    module function htangent_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_tanh(a%zdata))
-    end function htangent_fr
-
-    module function asine_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_asin(a%zdata) / trig_to_rad())
-    end function asine_fr
-
-    module function acosine_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_acos(a%zdata) / trig_to_rad())
-    end function acosine_fr
-
-    module function atangent_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_atan(a%zdata) / trig_to_rad())
-    end function atangent_fr
-
-    module function ahsine_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_asinh(a%zdata))
-    end function ahsine_fr
-
-    module function ahcosine_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_acosh(a%zdata))
-    end function ahcosine_fr
-
-    module function ahtangent_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_atanh(a%zdata))
-    end function ahtangent_fr
-
-    module function secant_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_sec(a%zdata * trig_to_rad()))
-    end function secant_fr
-
-    module function cosecant_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_csc(a%zdata * trig_to_rad()))
-    end function cosecant_fr
-
-    module function cotangent_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_cot(a%zdata * trig_to_rad()))
-    end function cotangent_fr
-
-    module function hsecant_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_sech(a%zdata))
-    end function hsecant_fr
-
-    module function hcosecant_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_csch(a%zdata))
-    end function hcosecant_fr
-
-    module function hcotangent_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_coth(a%zdata))
-    end function hcotangent_fr
-
-    module function asecant_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_asec(a%zdata) / trig_to_rad())
-    end function asecant_fr
-
-    module function acosecant_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_acsc(a%zdata) / trig_to_rad())
-    end function acosecant_fr
-
-    module function acotangent_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_acot(a%zdata) / trig_to_rad())
-    end function acotangent_fr
-
-    module function ahsecant_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_asech(a%zdata))
-    end function ahsecant_fr
-
-    module function ahcosecant_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_acsch(a%zdata))
-    end function ahcosecant_fr
-
-    module function ahcotangent_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_acoth(a%zdata))
-    end function ahcotangent_fr
- 
-    module function exp_2_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_exp2(a%zdata))
-    end function exp_2_fr
-
-    module function exp_e_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_exp(a%zdata))
-    end function exp_e_fr
-
-    module function exp_10_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_exp10(a%zdata))
-    end function exp_10_fr
-
-    module function ln_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_ln(a%zdata))
-    end function ln_fr
-
-    module function log2_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_log2(a%zdata))
-    end function log2_fr
-
-    module function lg_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        r = rpn_t(c_log10(a%zdata))
-    end function lg_fr
-
-    module function gamma_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
-        type(rpn_t) :: r
-        if (a%zdata%im == 0) then
-            r = rpn_t(r_gamma(a%zdata%re))
+        quarter = -1
+        if (degrees_mode .and. .not. complex_mode .and. a%zdata%im == 0 &
+            .and. ieee_is_finite(a%zdata%re)) then
+            r = mod(a%zdata%re, 360.0d0)
+            if (mod(r, 90.0d0) == 0) quarter = modulo(nint(r/90), 4)
+            z = cmplx(r*to_rad, 0, 8)
         else
-            r = rpn_t(c_gamma(a%zdata))
+            z = a%zdata * trig_to_rad()
         end if
-    end function gamma_fr
+    end subroutine trig_argument
 
-    module function w_fr(a) result(res)
-        type(rpn_t), intent(in) :: a
-        !type(rpn_t) :: r
-        real(8), allocatable :: res(:)
-        ! Invoke NR to calculate Lambert-W
-        res = W(a%zdata%re)
-    end function w_fr
+    ! One row of the table. The kernel is a module procedure, never an
+    ! internal one: a pointer to that needs an executable stack.
+    subroutine add_op(f, n1, n2, n3, angle, mat, exact)
+        procedure(kernel_f) :: f
+        character(*), intent(in) :: n1
+        character(*), intent(in), optional :: n2, n3
+        integer, intent(in), optional :: angle, mat, exact(:)
+        nops = nops + 1
+        associate (o => ops(nops))
+            o%f => f
+            o%names(1) = n1
+            if (present(n2)) o%names(2) = n2
+            if (present(n3)) o%names(3) = n3
+            if (present(angle)) o%angle = angle
+            if (present(mat)) o%mat = mat
+            if (present(exact)) o%exact = exact
+        end associate
+    end subroutine add_op
 
-    module function W(u) result(res)
-        real(8), intent(in) :: u
-        real(8), allocatable :: res(:)
-        procedure(value_fun_g), pointer :: wf
-        procedure(value_fun_g), pointer :: wf2
-        type(res_info_t)    :: r
-        real(8), parameter  :: e = exp(1.0d0)
-        real(8) :: x0, xc
-        integer :: n_solutions
-        real(8) :: solns(2)
-        type(w_ctx_t) :: wc
+    subroutine add_root_step(name, step)
+        character(*), intent(in) :: name
+        integer, intent(in)      :: step
+        nops = nops + 1
+        ops(nops)%names(1)  = name
+        ops(nops)%root_step = step
+    end subroutine add_root_step
 
-        n_solutions = 1
-        wc%u = u
-        if (u < 0) then
-            ! f(x) = e^x + x/u
-            ! So in this case we're intersection the line y = x/|u| with the exponential curve y = e^x
-            !
-            ! The closest point on the line to the curve occurs at xc = ln(-ln|u|) - ln(|u|)
-            !
-            ! So:
-            !     e^xc > xc/|u|  => 0 solutions
-            !     e^xc = xc/|u|  => 1 solutions
-            !     e^xc < xc/|u|  => 2 solutions
-            !
-            wf2 => W_minus2
-            if (u > -1.0d0/exp(1.0d0)) then
-                xc = log(-log(-u)) - log(-u)
-                if (exp(xc) > -xc/u) then
-                    n_solutions = 0
-                else if (exp(xc) == -xc/u) then
-                    n_solutions = 1
-                else
-                    n_solutions = 2
-                end if
-                x0 = xc
-            else
-                x0 = 0.0d0
-            end if
-            
-        else
-            wf2 => W_plus2
-            x0 = 0.0d0
-        end if
-        if (n_solutions == 0) then
-            write(*,'(a)') '****Error: no solution'
-            res = [0.0d0]
-            return
-        end if
-       
-        !write(*,'(a,i3)') 'n_solutions = ',n_solutions
-        
-!         module subroutine modified_newton_raphson_ncl(f, rdf, x0, eps, ilimit, res)
-!             procedure(value_fun_g)           :: f
-!             procedure(rvalue_fun), pointer  :: rdf
-!             real(8), intent(in)             :: x0
-!             real(8), intent(in)             :: eps
-!             integer, intent(in), optional   :: ilimit
-!             type(res_info_t), intent(out)   :: res
-!         end subroutine modified_newton_raphson_ncl
+    subroutine fill_table()
+        call add_op(c_negate,    '--')
+        call add_op(c_conj,      '_')
+        call add_op(c_swap_reim, 'ri')
+        call add_op(k_recip,     '1/')
+        call add_op(k_abs,       'len')
+        call add_op(k_gamma,     'gamma')
+        call add_op(k_fact,      '!')
+        call add_root_step('>',  1)
+        call add_root_step('<', -1)
 
-        call modified_newton_raphson(wf2, x0, 1.0d-10, r, 32, ctx=wc)
-        if (.not. r%solved) then
-            write(*,'(a)') '****Error: no solution'
-            res = [0.0d0]
-            return
-        end if
-        if (u > 0) then
-            solns(1) = exp(r%solution)
-        else
-            solns(1) = -r%solution
-        end if
-        if (n_solutions == 2) then
-            wf2 => W_minus2_s
-            wc%s = r%solution
-            !write(*,'(a,f0.8,3x,2(a,f0.8))') 'u = ',u,'; x0 = ',x0,';  s = ',s
-            call modified_newton_raphson(wf2, x0, 1.0d-10, r, 32, ctx=wc)
-            if (.not. r%solved) then
-                write(*,'(a)') '****Error: no solution'
-                res = 0.0d0
+        call add_op(k_sq,    '^2',   'sq',             mat=MAT_SQUARE)
+        call add_op(k_cb,    '^3',   'cb',             mat=MAT_CUBE)
+        call add_op(c_sqrt,  '^/2',  'sqrt',   '√',    mat=MAT_SPECTRAL)
+        call add_op(k_cbrt,  '^/3',  'cbrt',           mat=MAT_SPECTRAL)
+        call add_op(c_exp,   'exp',                    mat=MAT_EXP)
+        call add_op(c_exp2,  '^*2',  'alog2',          mat=MAT_EXP2)
+        call add_op(c_exp10, '^*10', 'alog10', 'alog', mat=MAT_EXP10)
+        call add_op(c_ln,    'ln',                     mat=MAT_LOG)
+        call add_op(c_log2,  'log2',                   mat=MAT_LOG)
+        call add_op(c_log10, 'log10', 'log',           mat=MAT_LOG)
+
+        call add_op(c_sin, 'sin',          angle=ANGLE_IN, mat=MAT_SPECTRAL, exact=[0, 1, 0, -1])
+        call add_op(c_cos, 'cos',          angle=ANGLE_IN, mat=MAT_SPECTRAL, exact=[1, 0, -1, 0])
+        ! Where a function has no finite value (90 tan) it is worked out
+        ! from the angle in radians and is very large: an expression such
+        ! as the tangent of a sum must still go through it.
+        call add_op(c_tan, 'tan',          angle=ANGLE_IN, mat=MAT_SPECTRAL, exact=[0, CALC, 0, CALC])
+        call add_op(c_sec, 'sec',          angle=ANGLE_IN, mat=MAT_SPECTRAL, exact=[1, CALC, -1, CALC])
+        call add_op(c_csc, 'csc', 'cosec', angle=ANGLE_IN, mat=MAT_SPECTRAL, exact=[CALC, 1, CALC, -1])
+        call add_op(c_cot, 'cot',          angle=ANGLE_IN, mat=MAT_SPECTRAL, exact=[CALC, 0, CALC, 0])
+
+        call add_op(c_asin, 'asin',           angle=ANGLE_OUT, mat=MAT_SPECTRAL)
+        call add_op(c_acos, 'acos',           angle=ANGLE_OUT, mat=MAT_SPECTRAL)
+        call add_op(c_atan, 'atan',           angle=ANGLE_OUT, mat=MAT_SPECTRAL)
+        call add_op(c_asec, 'asec',           angle=ANGLE_OUT, mat=MAT_SPECTRAL)
+        call add_op(c_acsc, 'acsc', 'acosec', angle=ANGLE_OUT, mat=MAT_SPECTRAL)
+        call add_op(c_acot, 'acot',           angle=ANGLE_OUT, mat=MAT_SPECTRAL)
+
+        call add_op(c_sinh, 'sinh',           mat=MAT_SPECTRAL)
+        call add_op(c_cosh, 'cosh',           mat=MAT_SPECTRAL)
+        call add_op(c_tanh, 'tanh',           mat=MAT_SPECTRAL)
+        call add_op(c_sech, 'sech',           mat=MAT_SPECTRAL)
+        call add_op(c_csch, 'csch', 'cosech', mat=MAT_SPECTRAL)
+        call add_op(c_coth, 'coth',           mat=MAT_SPECTRAL)
+
+        call add_op(c_asinh, 'asinh',            mat=MAT_SPECTRAL)
+        call add_op(c_acosh, 'acosh',            mat=MAT_SPECTRAL)
+        call add_op(c_atanh, 'atanh',            mat=MAT_SPECTRAL)
+        call add_op(c_asech, 'asech',            mat=MAT_SPECTRAL)
+        call add_op(c_acsch, 'acsch', 'acosech', mat=MAT_SPECTRAL)
+        call add_op(c_acoth, 'acoth',            mat=MAT_SPECTRAL)
+    end subroutine fill_table
+
+    module function function_index(name) result(op)
+        character(*), intent(in) :: name
+        integer :: op
+        integer :: i
+        if (nops == 0) call fill_table()
+        op = 0
+        if (len_trim(name) == 0) return
+        do i = 1, nops
+            if (any(ops(i)%names == name)) then
+                op = i
                 return
             end if
-            solns(2) = -r%solution
-        end if
-        if (n_solutions == 1) then
-            res = [solns(1)]
-        else
-            res = solns
-        end if
-        !write(*,*) solns(1:n_solutions)
-        return
+        end do
+    end function function_index
 
-    end function W
+    module function function_of_matrix(op) result(kind)
+        integer, intent(in) :: op
+        integer :: kind
+        kind = ops(op)%mat
+    end function function_of_matrix
 
-    ! Lambert-W residual functions, one per branch. Module procedures (not
-    ! internal closures of W) so their address can be taken without a flang
-    ! trampoline; the operand u and first-branch solution s arrive via ctx.
-    function W_plus2(x, ctx, err) result(res)
-        class(T1), intent(in)          :: x
-        class(*), intent(in), optional :: ctx
-        integer, optional, intent(out) :: err
-        class(T1), allocatable         :: res
-        if (present(err)) err = 0
-        select type (ctx)
-        type is (w_ctx_t)
-            associate (u => ctx%u)
-                allocate(res, source = (exp(x) + x - log(u)))
-            end associate
-        end select
-    end function W_plus2
-
-    function W_minus2(x, ctx, err) result(res)
-        class(T1), intent(in)          :: x
-        class(*), intent(in), optional :: ctx
-        integer, optional, intent(out) :: err
-        class(T1), allocatable         :: res
-        if (present(err)) err = 0
-        select type (ctx)
-        type is (w_ctx_t)
-            associate (u => ctx%u)
-                allocate(res, source = exp(x) + x/u)
-            end associate
-        end select
-    end function W_minus2
-
-    function W_minus2_s(x, ctx, err) result(res)
-        class(T1), intent(in)          :: x
-        class(*), intent(in), optional :: ctx
-        integer, optional, intent(out) :: err
-        class(T1), allocatable         :: res
-        if (present(err)) err = 0
-        select type (ctx)
-        type is (w_ctx_t)
-            associate (u => ctx%u, s => ctx%s)
-                allocate(res, source = (exp(x) + x/u)/(x-s))
-            end associate
-        end select
-    end function W_minus2_s
-        
-    module function fact_fr(a) result(r)
+    module function apply_function(op, a) result(r)
+        integer, intent(in)     :: op
         type(rpn_t), intent(in) :: a
         type(rpn_t) :: r
-        r = rpn_t(r_factorial(a%zdata%re))
-    end function fact_fr
+        complex(8)  :: z, w
+        integer     :: q
+
+        associate (o => ops(op))
+            if (o%root_step /= 0) then
+                r = stepped_root(o%root_step, a)
+                return
+            end if
+            z = a%zdata
+            if (o%angle == ANGLE_IN) then
+                call trig_argument(a, z, q)
+                if (q >= 0) then
+                    if (o%exact(q) /= CALC) then
+                        r = rpn_t(cmplx(o%exact(q), 0, 8))
+                        return
+                    end if
+                end if
+            end if
+            w = o%f(z)
+            if (o%angle == ANGLE_OUT) w = w / trig_to_rad()
+            r = rpn_t(w)
+        end associate
+    end function apply_function
+
+    ! The kernels that are not hp_maths's as they stand
+
+    pure function k_sq(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = c_pow(z, 2.0d0)
+    end function k_sq
+
+    pure function k_cb(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = c_pow(z, 3.0d0)
+    end function k_cb
+
+    ! A real operand has a real cube root; the principal complex branch
+    ! would turn -8 into (1,1.732) instead of -2
+    pure function k_cbrt(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        if (z%im == 0) then
+            w = cmplx(r_cbrt(z%re), 0, 8)
+        else
+            w = c_cbrt(z)
+        end if
+    end function k_cbrt
+
+    pure function k_recip(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = (1.0d0, 0.0d0)/z
+    end function k_recip
+
+    ! abs, not sqrt(z*conjg(z)): the square overflows above 1e154
+    pure function k_abs(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = cmplx(abs(z), 0, 8)
+    end function k_abs
+
+    pure function k_gamma(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        if (z%im == 0) then
+            w = cmplx(r_gamma(z%re), 0, 8)
+        else
+            w = c_gamma(z)
+        end if
+    end function k_gamma
+
+    pure function k_fact(z) result(w)
+        complex(real64), intent(in) :: z
+        complex(real64)             :: w
+        w = cmplx(r_factorial(z%re), 0, 8)
+    end function k_fact
 
     module function ncr_fr(a, b) result(r)
         type(rpn_t), intent(in) :: a, b
@@ -1048,82 +803,64 @@ contains
         type(rpn_t), intent(in) :: b
         type(rpn_t) :: r
         real(8)     :: bc
-        integer     :: i
         type(rpn_t) :: base
         complex(8)  :: z
-        logical     :: a_is_cart
-        real(8)     :: s, delta_theta, theta0, phi
-        real(8), parameter :: two_pi = 8*atan(1.0d0)
-       
+
         bc = real(b%get_value())
-        r = power_fr(a, rpn_t(1.0d0/bc))
-        ! If b is an integer >= 2 calculate all roots
-        if (b%is_integer() .and. bc >= 2) then
+        ! If b is a whole number >= 2 there are that many roots. Only what
+        ! gives them is kept (modulus, first angle, how many), and a root is
+        ! worked out when it is asked for: a table of them would have a
+        ! billion entries for 2 1e9 ^/x.
+        if (b%is_integer() .and. bc >= 2 .and. bc <= huge(nroots)) then
             nroots = nint(bc)
-            if (allocated(roots)) then
-                deallocate(roots)
-            end if
-            a_is_cart = a%is_cartesian()
             base = to_polar_rpns(a)
             z = base%get_value()
-            s = z%re ** (1.0d0/bc)
-            theta0 = merge(z%im*to_rad,z%im,degrees_mode)/nroots
-            delta_theta = two_pi/nroots
-            allocate(roots(nroots))
-            do i=1, nroots
-                phi = theta0 + (i-1)*delta_theta
-                if (a_is_cart) then
-                    roots(i) = rpn_t(cmplx(round(s*cos(phi)),round(s*sin(phi)),8),a_is_cart)
-                else
-                    if (degrees_mode) phi = phi*to_deg
-                    roots(i) = rpn_t(cmplx(s,round(phi),8),a_is_cart)
-                end if
-            end do
-            r = roots(1)
+            root_s      = z%re ** (1.0d0/bc)
+            root_theta0 = merge(z%im*to_rad,z%im,degrees_mode)/nroots
+            real_root_at = 0
             current_root = 1
             ! Real mode: a negative real has a real odd root (as cbrt), which
-            ! is root (n+1)/2 of the table; the principal one is complex
+            ! is root (n+1)/2; the principal one is complex
             if (.not. complex_mode .and. a%is_real() .and. a%zdata%re < 0 &
                 .and. mod(nroots, 2) == 1) then
-                current_root = (nroots + 1)/2
-                roots(current_root) = rpn_t(cmplx(r_root(a%zdata%re, bc), 0, 8))
-                r = roots(current_root)
+                current_root = nroots/2 + 1
+                real_root_at = current_root
+                real_root    = r_root(a%zdata%re, bc)
             end if
+            r = nth_root(current_root)
         else
             r = a ** (1.0d0/bc)
         end if
-        
+
     end function root_fr
 
-    module function next_root_fr(a) result(r)
-        type(rpn_t), intent(in) :: a
+    ! Root k of the last whole root taken, as a cartesian value
+    function nth_root(k) result(r)
+        integer, intent(in) :: k
         type(rpn_t) :: r
-        if (nroots > 0) then
-            if (current_root == nroots) then
-                current_root = 1
-            else
-                current_root = current_root + 1
-            end if
-            r = roots(current_root)
+        real(8) :: phi
+        real(8), parameter :: two_pi = 8*atan(1.0d0)
+        if (k == real_root_at) then
+            r = rpn_t(cmplx(real_root, 0, 8))
         else
-            r = a
+            phi = root_theta0 + real(k - 1, 8)*(two_pi/nroots)
+            r = rpn_t(cmplx(root_s*round(cos(phi)), root_s*round(sin(phi)), 8))
         end if
-    end function next_root_fr
+    end function nth_root
 
-    module function previous_root_fr(a) result(r)
+    ! The next (step 1) or the previous (-1) of the roots last taken, going
+    ! round; a itself when no whole root has been taken
+    function stepped_root(step, a) result(r)
+        integer, intent(in)     :: step
         type(rpn_t), intent(in) :: a
         type(rpn_t) :: r
         if (nroots > 0) then
-            if (current_root == 1) then
-                current_root = nroots
-            else
-                current_root = current_root - 1
-            end if
-            r = roots(current_root)
+            current_root = modulo(current_root - 1 + step, nroots) + 1
+            r = nth_root(current_root)
         else
             r = a
         end if
-    end function previous_root_fr
+    end function stepped_root
 
     module function atangent2_fr(a, b) result(r)
         type(rpn_t), intent(in) :: a

@@ -3,17 +3,24 @@ submodule (hp_matrix) hp_matrix_sm
 
 contains
 
+    pure module function matrix_identity(n) result(a)
+        integer, intent(in) :: n
+        complex(real64)     :: a(n,n)
+        integer :: i
+        a = 0
+        do concurrent (i = 1:n)
+            a(i,i) = 1
+        end do
+    end function matrix_identity
+
     pure module function matrix_power(a, n) result(p)
         complex(real64), intent(in)  :: a(:,:)
         integer, intent(in)          :: n
         complex(real64), allocatable :: p(:,:)
         complex(real64), allocatable :: b(:,:)
-        integer :: i, k
+        integer :: k
 
-        allocate(p(size(a,1), size(a,1)), source=(0.0_real64, 0.0_real64))
-        do concurrent (i = 1:size(a,1))
-            p(i,i) = 1
-        end do
+        p = matrix_identity(size(a,1))
         b = a
         k = n
         squaring: do while (k > 0)
@@ -134,14 +141,7 @@ contains
         complex(real64), intent(in)               :: a(:,:)
         complex(real64), allocatable, intent(out) :: x(:,:)
         logical, intent(out)                      :: singular
-        complex(real64), allocatable :: id(:,:)
-        integer :: i
-
-        allocate(id(size(a,1), size(a,1)), source=(0.0_real64, 0.0_real64))
-        do concurrent (i = 1:size(a,1))
-            id(i,i) = 1
-        end do
-        call matrix_solve(a, id, x, singular)
+        call matrix_solve(a, matrix_identity(size(a,1)), x, singular)
     end subroutine matrix_inverse
 
     pure module function matrix_trace(a) result(t)

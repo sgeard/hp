@@ -1,11 +1,5 @@
 ! Part of the calculator (calc_state): programs: recording, listing, running
 ! and stepping; solve and integ; tests, counters, labels and the memories.
-!
-! As in calc_state.f90: gfortran and flang have the stack without its
-! length parameter
-#if (defined(__GFORTRAN__) || defined(__flang__)) && !defined(NO_PDT)
-#   define NO_PDT
-#endif
 submodule (calc_state) calc_program_sm
     use hp_program, only: step_t, step_word, STEP_CALC, STEP_LBL, STEP_GTO, STEP_GSB, &
                           STEP_RTN, STEP_STOP, STEP_SOLVE, STEP_INTEG, PC_NEXT, PC_SKIP, &
@@ -13,6 +7,9 @@ submodule (calc_state) calc_program_sm
     use hp_sys, only: input_waiting
     use hp_solve, only: solver_t, integrator_t
     implicit none
+
+    ! solve and integ inside the function of another, at most this deep
+    integer, parameter :: MAX_FN_DEPTH = 8
 
 contains
 
@@ -83,11 +80,7 @@ contains
         integer, intent(in)      :: kind
         character(*), intent(in) :: name
         logical, intent(out)     :: ok, good
-#ifdef NO_PDT
         type(stack_t)        :: saved
-#else
-        type(stack_t(5))     :: saved
-#endif
         type(solver_t)       :: root
         type(integrator_t)   :: area
         character(len=:), allocatable :: what
@@ -102,6 +95,11 @@ contains
         line = prog%find(label_named(name))
         if (line == 0) then
             call report_error(no_such_label(kind, name))
+            return
+        end if
+        ! A function that solves or integrates itself would call without end
+        if (fn_depth >= MAX_FN_DEPTH) then
+            call report_error(what//' ??? nested too deep')
             return
         end if
         if (.not. require_operands(2, what)) return
@@ -152,6 +150,13 @@ contains
         else
             call stack%push(cmplx(area%error(), 0, 8))
             call stack%push(cmplx(area%value(), 0, 8))
+        end if
+        ! The results pass the same test as any other (apply_calc is not on
+        ! this path)
+        if (.not. stack%finite() .and. saved%finite()) then
+            stack = saved
+            good  = .false.
+            call report_error(what//' ??? out of range')
         end if
     end subroutine apply_solver
 

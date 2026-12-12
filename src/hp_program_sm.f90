@@ -170,7 +170,7 @@ contains
         character(len=12) :: num
         type(step_t) :: s
 
-        write(num,'(i3.3)') i
+        write(num,'(i0.3)') i
         s = this%step(i)
         if (needs_label(s%kind)) then
             text = trim(num)//' '//step_word(s%kind)//' '//s%text

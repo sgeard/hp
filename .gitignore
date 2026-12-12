@@ -36,3 +36,7 @@ commit-msg
 
 # autodiff, cloned by make when no ADIFF_DIR checkout is found
 /autodiff/
+/fuzz-failures/
+/utest_program_d
+/utest_solve_d
+/utest_matrix_d

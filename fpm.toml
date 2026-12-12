@@ -20,10 +20,10 @@ copyright = "Copyright 2023, sgeard"
    source-form = "free"
 
 [dependencies]
-avd = { git = "https://github.com/sgeard/autodiff.git", tag = "v1.0.0" }
+avd = { git = "https://github.com/sgeard/autodiff.git", tag = "v1.1.0" }
 
-# rpn_stack.f90 / rpn_stack_sm.f90 select a non-PDT implementation under
-# #ifdef NO_PDT, so the sources must be preprocessed.
+# hp_sys_sm.f90 chooses the Windows calls under #ifdef _WIN32, so the
+# sources must be preprocessed.
 [preprocess]
 [preprocess.cpp]
    suffixes = ["f90", "F90"]

@@ -5,11 +5,14 @@
 ! the _fr functions now delegate here, giving a single source of truth for
 ! each formula. real64 is host-associated from the parent module.
 submodule (hp_maths) hp_maths_sm
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_positive_inf
     implicit none
 
     ! Largest whole exponent c_pow raises by multiplication
     real(real64), parameter :: max_int_power = 1024
+
+    ! Powers of ten are exact doubles up to this exponent
+    integer, parameter :: exact_ten = 22
 
 contains
 
@@ -37,6 +40,18 @@ contains
             w = z ** x
         end if
     end function c_pow
+
+    pure module function c_pow_c(z, w) result(r)
+        complex(real64), intent(in) :: z, w
+        complex(real64)             :: r
+        if (z /= 0) then
+            r = exp(w * log(z))
+        else if (w%re > 0) then
+            r = 0
+        else
+            r = cmplx(ieee_value(1.0_real64, ieee_positive_inf), 0, real64)
+        end if
+    end function c_pow_c
 
     ! --- sign / parts ---
 
@@ -96,16 +111,28 @@ contains
         w = atan(z)
     end function c_atan
 
+    ! 1/w where w may have overflowed: cosh(1000) in complex arithmetic is
+    ! an infinity with, from Inf*0, a NaN beside it, and its reciprocal is 0
+    pure function reciprocal(w) result(r)
+        complex(real64), intent(in) :: w
+        complex(real64)             :: r
+        if (abs(w%re) > huge(w%re) .or. abs(w%im) > huge(w%im)) then
+            r = 0
+        else
+            r = 1/w
+        end if
+    end function reciprocal
+
     pure module function c_sec(z) result(w)
         complex(real64), intent(in) :: z
         complex(real64)             :: w
-        w = 1/cos(z)
+        w = reciprocal(cos(z))
     end function c_sec
 
     pure module function c_csc(z) result(w)
         complex(real64), intent(in) :: z
         complex(real64)             :: w
-        w = 1/sin(z)
+        w = reciprocal(sin(z))
     end function c_csc
 
     pure module function c_cot(z) result(w)
@@ -129,7 +156,11 @@ contains
     pure module function c_acot(z) result(w)
         complex(real64), intent(in) :: z
         complex(real64)             :: w
-        w = atan(1/z)
+        if (z == 0) then
+            w = 2*atan(1.0_real64)
+        else
+            w = atan(1/z)
+        end if
     end function c_acot
 
     ! --- hyperbolic ---
@@ -173,13 +204,13 @@ contains
     pure module function c_sech(z) result(w)
         complex(real64), intent(in) :: z
         complex(real64)             :: w
-        w = 1/cosh(z)
+        w = reciprocal(cosh(z))
     end function c_sech
 
     pure module function c_csch(z) result(w)
         complex(real64), intent(in) :: z
         complex(real64)             :: w
-        w = 1/sinh(z)
+        w = reciprocal(sinh(z))
     end function c_csch
 
     pure module function c_coth(z) result(w)
@@ -223,7 +254,14 @@ contains
     pure module function c_exp10(z) result(w)
         complex(real64), intent(in) :: z
         complex(real64)             :: w
-        w = 10 ** z
+        if (z%im /= 0) then
+            w = 10 ** z
+        else if (is_whole(z%re) .and. abs(z%re) <= exact_ten) then
+            ! exact, where the complex power need not be
+            w = cmplx(scaled(1.0_real64, nint(z%re)), 0, real64)
+        else
+            w = cmplx(10.0_real64 ** z%re, 0, real64)
+        end if
     end function c_exp10
 
     pure module function c_ln(z) result(w)
@@ -238,10 +276,22 @@ contains
         w = log(z) / log(2.0d0)
     end function c_log2
 
+    ! A real, positive operand goes to the real log10, and a power of ten
+    ! gives its whole exponent exactly: log(z)/log(10) left 1000 log one
+    ! unit below 3, and then int, floor and x=y were wrong
     pure module function c_log10(z) result(w)
         complex(real64), intent(in) :: z
         complex(real64)             :: w
-        w = log(z) / log(10.0d0)
+        real(real64) :: l
+        if (z%im == 0 .and. z%re > 0) then
+            l = log10(z%re)
+            if (abs(l) <= exact_ten) then
+                if (scaled(1.0_real64, nint(l)) == z%re) l = anint(l)
+            end if
+            w = cmplx(l, 0, real64)
+        else
+            w = log(z) / log(10.0d0)
+        end if
     end function c_log10
 
     ! --- real-only kernels ---
@@ -317,19 +367,23 @@ contains
     ! Combinations. Whole-number arguments are computed as a running ratio:
     ! after step i the value is C(n-k+i, i), itself a binomial coefficient,
     ! so intermediates never exceed result*n -- no factorial overflow. The
-    ! symmetric partner min(r, n-r) shortens the loop.
+    ! symmetric partner min(r, n-r) shortens the loop. The count is kept as
+    ! a real (an argument may be beyond the integers) and the loop stops as
+    ! soon as the value has overflowed: it at least doubles at every step.
     pure module function r_ncr(n, r) result(c)
         real(real64), intent(in) :: n, r
         real(real64)             :: c
-        integer :: i, k
+        real(real64) :: i, k
         whole: if (is_whole(n) .and. is_whole(r)) then
             if (r > n) then
                 c = 0
                 exit whole
             end if
-            k = nint(min(r, n - r))
+            k = min(r, n - r)
             c = 1
-            do i = 1, k
+            i = 0
+            do while (i < k .and. ieee_is_finite(c))
+                i = i + 1
                 c = (c * (n - k + i)) / i
             end do
         else whole
@@ -339,19 +393,26 @@ contains
 
     ! Permutations. Whole-number arguments use the falling factorial
     ! n(n-1)...(n-r+1); intermediates grow monotonically to the result, so
-    ! nothing overflows unless the result itself does.
+    ! nothing overflows unless the result itself does. More taken than there
+    ! are gives 0, as for ncr.
     pure module function r_npr(n, r) result(p)
         real(real64), intent(in) :: n, r
         real(real64)             :: p
-        integer :: i
-        if (is_whole(n) .and. is_whole(r)) then
+        real(real64) :: i
+        whole: if (is_whole(n) .and. is_whole(r)) then
+            if (r > n) then
+                p = 0
+                exit whole
+            end if
             p = 1
-            do i = 0, nint(r) - 1
+            i = 0
+            do while (i < r .and. ieee_is_finite(p))
                 p = p * (n - i)
+                i = i + 1
             end do
-        else
+        else whole
             p = r_factorial(n) / r_factorial(n - r)
-        end if
+        end if whole
     end function r_npr
 
     pure module function r_atan2(y, x) result(a)
@@ -363,9 +424,18 @@ contains
     pure module function r_cov(x, y) result(c)
         real(real64), intent(in) :: x(:), y(:)
         real(real64)             :: c
-        associate (n => size(x))
-            c = sum((x - sum(x)/n) * (y - sum(y)/n)) / n
-        end associate
+        ! A constant has no covariance with anything. Its mean is not always
+        ! the constant (three 0.1s), so the sum would leave a residue and a
+        ! vertical line would be given a gradient.
+        if (size(x) == 0) then
+            c = 0
+        else if (minval(x) == maxval(x) .or. minval(y) == maxval(y)) then
+            c = 0
+        else
+            associate (n => size(x))
+                c = sum((x - sum(x)/n) * (y - sum(y)/n)) / n
+            end associate
+        end if
     end function r_cov
 
     elemental module function r_decimal_clean(x) result(r)
@@ -410,11 +480,14 @@ contains
         real(real64), intent(out) :: clean
         integer,      intent(out) :: e
         character(len=24) :: s
+        real(real64) :: v
+        integer :: ios
         clean = x
         e = 0
         if (x == 0 .or. .not. ieee_is_finite(x)) return
         write(s,'(rc,es24.14e3)') x
-        read(s,'(f24.0)') clean
+        read(s,'(f24.0)',iostat=ios) v
+        if (ios == 0 .and. ieee_is_finite(v)) clean = v
         read(s(index(s,'E')+1:),'(i4)') e
     end subroutine decimal_parts
 
@@ -427,17 +500,18 @@ contains
         real(real64), intent(in) :: x
         integer,      intent(in) :: k
         real(real64)             :: r
-        integer, parameter :: exact = 22
         real(real64) :: t
         integer :: e
         character(len=32) :: s
+        integer :: ios
         call decimal_parts(scaled(x, k), t, e)
         t = anint(t)
-        if (abs(k) <= exact) then
+        if (abs(k) <= exact_ten) then
             r = scaled(t, -k)
         else
             write(s,'(f18.0,a,i0)') t, 'E', -k
-            read(s,'(f32.0)') r
+            read(s,'(f32.0)',iostat=ios) r
+            if (ios /= 0 .or. .not. ieee_is_finite(r)) r = x
         end if
     end function to_units
 

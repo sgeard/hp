@@ -37,6 +37,12 @@
             ! Halved until the 1-norm is within the reach of the
             ! approximant
             anorm = maxval([(sum(abs(a(:,j))), j = 1, n)])
+            if (.not. anorm <= huge(anorm)) then
+                ! The norm itself overflows: exponent() of it would ask for
+                ! about 2**31 squarings
+                call report(stat, errmsg, linalg_err_range, 'linalg_expm: the result is out of range')
+                return
+            end if
             squarings = 0
             if (anorm > theta13) squarings = exponent(anorm / theta13)
             x  = a * two**(-squarings)

@@ -11,7 +11,7 @@ options build --compiler ifx --flag "-stand f23 -fpp -g -debug-parameters -O0 -c
 options run --compiler ifx --flag "-stand f23 -fpp -fp-model precise"
 ###############################
 @test
-> Running tests on amap
+> Running the tests
 options test --compiler ifx --flag "-stand f23 -fpp -fp-model precise"
 ###############################
 @clean

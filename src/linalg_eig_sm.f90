@@ -501,14 +501,15 @@ contains
         top = maxval(abs(y))
         r = top * sqrt(sum(real((y / top) * conjg(y / top), real64)))
     end function length
-
     ! The first of the largest: the first place whose size is the largest
     ! to within rounding, so that equal components do not make the choice
     ! (and with it the sign of an eigenvector) depend on the last bit.
+    ! When every size is a NaN no place qualifies; the first is given, so
+    ! that the caller has an element to read.
     pure function leading(size_of) result(pick)
         real(real64), intent(in) :: size_of(:)
         integer                  :: pick
-        pick = findloc(size_of >= maxval(size_of) * (one - sqrt(epsilon(one))), .true., dim = 1)
+        pick = max(1, findloc(size_of >= maxval(size_of) * (one - sqrt(epsilon(one))), .true., dim = 1))
     end function leading
 
     elemental function cj_real(x) result(y)

@@ -1,91 +1,27 @@
-! Unit test for numerical
-
-! Newton-Raphson test generators. These are passed to newton_raphson as
-! procedure pointers, so they must be module-level procedures: an internal
-! (host-contained) procedure pointer makes flang emit an executable-stack
-! trampoline, which segfaults under the project's -Wl,-z,noexecstack link.
-module nr_test_funcs
-
-    use AVD, T1=>avd_d1
-    implicit none
-    private
-    public :: s1_g, s2_g, s3_g, s4_g, nr1_g
-
-contains
-
-    function s1_g(x, ctx, err) result(r)
-        class(T1), allocatable         :: r
-        class(T1), intent(in)          :: x
-        class(*), intent(in), optional :: ctx ! unused: these test functions need no context
-        integer, optional, intent(out) :: err
-        if (present(err)) err = 0
-        allocate(r, source = 3**x - 2.0d0)
-    end function s1_g
-
-    function s2_g(x, ctx, err) result(r)
-        class(T1), allocatable         :: r
-        class(T1), intent(in)          :: x
-        class(*), intent(in), optional :: ctx ! unused: these test functions need no context
-        integer, optional, intent(out) :: err
-        if (present(err)) err = 0
-        allocate(r, source = (3**x - 3.0d0 + x**2))
-    end function s2_g
-
-    function s3_g(x, ctx, err) result(r)
-        class(T1), allocatable         :: r
-        class(T1), intent(in)          :: x
-        class(*), intent(in), optional :: ctx ! unused: these test functions need no context
-        integer, optional, intent(out) :: err
-        if (present(err)) err = 0
-        allocate(r, source = 9**x - x**6)
-    end function s3_g
-
-    function s4_g(x, ctx, err) result(r)
-        class(T1), allocatable         :: r
-        class(T1), intent(in)          :: x
-        class(*), intent(in), optional :: ctx ! unused: these test functions need no context
-        integer, optional, intent(out) :: err
-        if (present(err)) err = 0
-        allocate(r, source = 6**x - x**18)
-    end function s4_g
-
-    function nr1_g(x, ctx, err) result(r)
-        class(T1), allocatable         :: r
-        class(T1), intent(in)          :: x
-        class(*), intent(in), optional :: ctx ! unused: these test functions need no context
-        integer, optional, intent(out) :: err
-        if (present(err)) err = 0
-        allocate(r, source = 9**x + x**2 - 7)
-    end function nr1_g
-
-end module nr_test_funcs
-
+! Unit tests of the calculator's kernels: the elementary maths (hp_maths),
+! units (hp_units), the values of the stack (rpn_stack) and Lambert W
+! (hp_lambert)
 program utest_numerical
 
-    use numerical
+    use iso_fortran_env, only: real64
     use hp_maths
     use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_is_nan, ieee_positive_inf, ieee_quiet_nan
     use hp_units
-    use rpn_stack, only: rpn_t
-    use nr_test_funcs
-    use AVD, T1=>avd_d1, T2=>avd_d2, avd_init=>init
+    use rpn_stack, only: rpn_t, function_index, function_of_matrix, apply_function, MAT_SPECTRAL, MAT_NONE
+    use amap, only: amap_t
+    use hp_lambert, only: lambert_w
 
     implicit none
 
-    procedure(value_fun_g), pointer  :: f
-    type(res_info_t)   :: res
-    real(8)            :: x0, ref
-    real(8), parameter :: eps = 1.0d-12
-
-    ! Pure-kernel and Newton-Raphson test bookkeeping
-    integer            :: kpass = 0, kfail = 0, nrfail = 0
+    ! Test bookkeeping
+    integer            :: kpass = 0, kfail = 0
     real(8), parameter :: ktol = 1.0d-9
     real(8), parameter :: pi   = 4*atan(1.0d0)
 
     ! Pure elementary-maths kernels (hp_maths), tested independently of the
-    ! calculator. Run first so they are exercised on every compiler regardless
-    ! of the Newton-Raphson tests below.
+    ! calculator.
     maths_kernels: block
+        integer :: i
         write(*,'(a)') 'hp_maths pure kernels: '
         ! powers / roots
         call check_c('c_sqrt',      c_sqrt((-1.0d0,0.0d0)),     (0.0d0, 1.0d0))
@@ -95,6 +31,11 @@ program utest_numerical
         call check_true('c_pow((1,1),3) exact', c_pow((1.0d0,1.0d0), 3.0d0) == (-2.0d0,2.0d0))
         call check_c('c_pow(2,-3)',  c_pow((2.0d0,0.0d0), -3.0d0),  (0.125d0,0.0d0))
         call check_c('c_pow(4,0.5)', c_pow((4.0d0,0.0d0), 0.5d0),   (2.0d0,0.0d0))
+        call check_c('c_pow_c i**i',   c_pow_c((0.0d0,1.0d0), (0.0d0,1.0d0)), cmplx(exp(-pi/2), 0, 8))
+        call check_c('c_pow_c e**(i pi)', c_pow_c(cmplx(exp(1.0d0),0,8), cmplx(0,pi,8)), (-1.0d0,0.0d0))
+        call check_c('c_pow_c 2**3',   c_pow_c((2.0d0,0.0d0), (3.0d0,0.0d0)), (8.0d0,0.0d0))
+        call check_true('c_pow_c 0**(1+i)', c_pow_c((0.0d0,0.0d0), (1.0d0,1.0d0)) == 0)
+        call check_true('c_pow_c 0**i',     real(c_pow_c((0.0d0,0.0d0), (0.0d0,1.0d0))) > huge(1.0d0))
         ! sign / parts
         call check_c('c_conj',      c_conj((1.0d0,2.0d0)),      (1.0d0,-2.0d0))
         call check_c('c_negate',    c_negate((1.0d0,2.0d0)),    (-1.0d0,-2.0d0))
@@ -112,6 +53,9 @@ program utest_numerical
         call check_c('c_asec', c_asec((2.0d0,0.0d0)),       cmplx(pi/3,0.0d0,8))
         call check_c('c_acsc', c_acsc((2.0d0,0.0d0)),       cmplx(pi/6,0.0d0,8))
         call check_c('c_acot', c_acot((1.0d0,0.0d0)),       cmplx(pi/4,0.0d0,8))
+        call check_c('c_acot 0', c_acot((0.0d0,0.0d0)),     cmplx(pi/2,0.0d0,8))
+        call check_true('c_sec overflow',  c_sec((0.0d0,1000.0d0)) == 0)
+        call check_true('c_csc overflow',  c_csc((0.0d0,1000.0d0)) == 0)
         ! hyperbolic
         call check_c('c_sinh', c_sinh((0.0d0,0.0d0)),       (0.0d0,0.0d0))
         call check_c('c_cosh', c_cosh((0.0d0,0.0d0)),       (1.0d0,0.0d0))
@@ -120,6 +64,9 @@ program utest_numerical
         call check_c('c_acosh',c_acosh((1.0d0,0.0d0)),      (0.0d0,0.0d0))
         call check_c('c_atanh',c_atanh((0.0d0,0.0d0)),      (0.0d0,0.0d0))
         call check_c('c_sech', c_sech((0.0d0,0.0d0)),       (1.0d0,0.0d0))
+        call check_true('c_sech overflow', c_sech((1000.0d0,0.0d0)) == 0)
+        call check_true('c_csch overflow', c_csch((-800.0d0,0.0d0)) == 0)
+        call check_true('c_sech overflow, complex', c_sech((1000.0d0,1.0d0)) == 0)
         call check_c('c_csch', c_csch((1.0d0,0.0d0)),       cmplx(1/sinh(1.0d0),0.0d0,8))
         call check_c('c_coth', c_coth((1.0d0,0.0d0)),       cmplx(1/tanh(1.0d0),0.0d0,8))
         call check_c('c_asech',c_asech((1.0d0,0.0d0)),      (0.0d0,0.0d0))
@@ -142,6 +89,14 @@ program utest_numerical
         call check_r('r_cov var',    r_cov([1d8+1, 1d8+2, 1d8+3], [1d8+1, 1d8+2, 1d8+3]), 2.0d0/3)
         call check_r('r_cov',        r_cov([1.0d0,3.0d0,5.0d0], [2.0d0,4.0d0,6.0d0]), 8.0d0/3)
         call check_r('r_cov const',  r_cov([2.0d0,2.0d0], [1.0d0,5.0d0]), 0.0d0)
+        ! exact at the powers of ten, both ways
+        call check_true('c_log10 powers', all([(c_log10(cmplx(10.0d0**i, 0, 8)) == cmplx(i, 0, 8), i = 0, 22)]))
+        call check_true('c_log10 1e-k',   all([(c_log10(cmplx(1/10.0d0**i, 0, 8)) == cmplx(-i, 0, 8), i = 1, 22)]))
+        call check_true('c_exp10 powers', all([(c_exp10(cmplx(i, 0, 8)) == cmplx(10.0d0**i, 0, 8), i = 0, 22)]))
+        call check_c('c_log10 -1000',     c_log10((-1000.0d0,0.0d0)), cmplx(3.0d0, 4*atan(1.0d0)/log(10.0d0), 8))
+        call check_r('r_cov const mean',  r_cov([0.1d0,0.1d0,0.1d0], [1.0d0,2.0d0,3.0d0]), 0.0d0)
+        call check_true('clean huge',     r_decimal_clean(huge(1.0d0)) == huge(1.0d0))
+        call check_true('round huge',     r_decimal_round(huge(1.0d0), 2) == huge(1.0d0))
 
         ! Decimal rounding: on the 15 digits, ties away from zero, and the
         ! result is the double nearest the decimal (so == is the test)
@@ -188,6 +143,14 @@ program utest_numerical
         call check_r('r_ncr(r>n)',   r_ncr(2.0d0,5.0d0),    0.0d0)
         call check_r('r_npr',        r_npr(5.0d0,2.0d0),    20.0d0)
         call check_r('r_npr(200,3)', r_npr(200.0d0,3.0d0),  7880400.0d0)
+        ! npr with more taken than there are, and counts beyond the integers:
+        ! an overflow is an Infinity (which the calculator refuses), never 1
+        call check_r('r_npr(r>n)',   r_npr(200.0d0,300.0d0), 0.0d0)
+        call check_r('r_npr(n,n)',   r_npr(5.0d0,5.0d0),    120.0d0)
+        call check_r('r_npr(n,0)',   r_npr(5.0d0,0.0d0),    1.0d0)
+        call check_true('r_npr huge', r_npr(1.0d12,3.0d9) > huge(1.0d0))
+        call check_true('r_ncr huge', r_ncr(1.0d12,3.0d9) > huge(1.0d0))
+        call check_true('r_ncr(1e9,4e8)', r_ncr(1.0d9,4.0d8) > huge(1.0d0))
         call check_r('r_atan2',      r_atan2(1.0d0,1.0d0),  pi/4)
         write(*,'(4x,a,i0,a,i0)') 'kernels - passed: ',kpass,'  failed: ',kfail
         if (kfail > 0) error stop 'hp_maths kernel test failed'
@@ -463,6 +426,9 @@ program utest_numerical
         call check_lit('-5',        '.', .true.)
         call check_lit('2.5',       '.', .true.)
         call check_lit('.5',        '.', .true.)
+        call check_lit(repeat('7', 400), '.', .true.)
+        call check_lit(repeat('7', 401), '.', .false.)
+        call check_lit('1.'//repeat('7', 400)//'e5', '.', .false.)
         call check_lit('5.',        '.', .true.)
         call check_lit('-.5',       '.', .true.)
         call check_lit('1e3',       '.', .true.)
@@ -520,7 +486,7 @@ program utest_numerical
         call a%set_matrix(reshape([(1.0d0,0.0d0), (3.0d0,0.0d0), (2.0d0,0.0d0), (4.0d0,0.0d0), &
                                    (5.0d0,0.0d0), (6.0d0,0.0d0)], [2, 3]))
         call check_true('set_matrix makes it a matrix', a%is_matrix() .and. a%rows() == 2 .and. a%cols() == 3)
-        call check_true('which is not a real number', .not. a%is_real() .and. .not. a%is_positive_real())
+        call check_true('which is not a real number', .not. a%is_real())
         call check_true('and has no polar form', a%is_cartesian())
         b = a
         m = b%get_matrix()
@@ -540,164 +506,125 @@ program utest_numerical
         if (kfail > f0) error stop 'rpn_t matrix test failed'
     end block matrix_values
 
-    ! Newton-Raphson: 1 solution
-    nsolns_1: block
-        write(*, '(a)') 'N-R with one solution: '
-        f => s1_g
-        x0 = 0.0d0
-        call newton_raphson(f, x0, eps, res, 10)
-        ref = log(2.0d0)/log(3.0d0)
-        call check_solution('Standard NR',res,ref)
+    ! Lambert W (hp_lambert), over its whole range and on both branches
+    lambert: block
+        real(8) :: w(2), x
+        integer :: n, i, p0, f0
+        logical :: ok, good
+        real(8), parameter :: e = exp(1.0d0)
+        p0 = kpass; f0 = kfail
+        call lambert_w(1.0d0, w, n, ok)
+        call check_true('W(1)',  ok .and. n == 1 .and. abs(w(1) - 0.5671432904097838d0) < 1d-15)
+        call lambert_w(0.0d0, w, n, ok)
+        call check_true('W(0)',  ok .and. n == 1 .and. w(1) == 0)
+        call lambert_w(e, w, n, ok)
+        call check_true('W(e)',  ok .and. n == 1 .and. abs(w(1) - 1) < 1d-15)
+        call lambert_w(-1/e, w, n, ok)
+        call check_true('W(-1/e)', ok .and. n == 1 .and. w(1) == -1)
+        call lambert_w(-0.5d0, w, n, ok)
+        call check_true('W(-0.5): none', ok .and. n == 0)
+        call lambert_w(-0.1d0, w, n, ok)
+        call check_true('W(-0.1): two', ok .and. n == 2)
+        call check_true('W0(-0.1)',  abs(w(1) + 0.11183255915896297d0) < 1d-15)
+        call check_true('W-1(-0.1)', abs(w(2) + 3.5771520639572972d0) < 1d-14)
+        ! small arguments are not 0: W(x) = x - x**2 + ...
+        call lambert_w(1d-10, w, n, ok)
+        call check_true('W(1e-10)',  ok .and. abs(w(1)/1d-10 - (1 - 1d-10)) < 1d-15)
+        call lambert_w(1d-300, w, n, ok)
+        call check_true('W(1e-300)', ok .and. w(1) == 1d-300)
+        call lambert_w(-1d-9, w, n, ok)
+        call check_true('W0(-1e-9)', ok .and. n == 2 .and. abs(w(1)/(-1d-9) - (1 + 1d-9)) < 1d-15)
+        call check_true('W-1(-1e-9)', abs(w(2) + log(-w(2)) - log(1d-9)) < 1d-13)
+        call lambert_w(-1d-300, w, n, ok)
+        call check_true('W-1(-1e-300)', ok .and. n == 2 .and. abs(w(2) + log(-w(2)) - log(1d-300)) < 1d-12)
+        ! large arguments, where the old solver gave up
+        good = .true.
+        do i = 1, 308
+            x = 10.0d0**i
+            call lambert_w(x, w, n, ok)
+            if (.not. (ok .and. n == 1)) good = .false.
+            if (abs(w(1) + log(w(1)) - log(x)) > 1d-13*log(x)) good = .false.
+        end do
+        call check_true('W(1e1 .. 1e308)', good)
+        call lambert_w(huge(1.0d0), w, n, ok)
+        call check_true('W(huge)', ok .and. abs(w(1) + log(w(1)) - log(huge(1.0d0))) < 1d-12)
+        ! every root satisfies w e^w = x, across (-1/e, e)
+        good = .true.
+        do i = -367, 2718
+            x = i/1000.0d0
+            call lambert_w(x, w, n, ok)
+            if (.not. ok .or. n /= merge(2, 1, x < 0)) good = .false.
+            if (abs(w(1)*exp(w(1)) - x) > 2d-15) good = .false.
+            if (n == 2) then
+                if (abs(w(2)*exp(w(2)) - x) > 2d-15 .or. w(2) >= -1 .or. w(1) <= -1) good = .false.
+            end if
+        end do
+        call check_true('w e^w = x on (-1/e, e)', good)
+        ! beside the branch point the two roots are -1 -+ p, p = sqrt(2(e x + 1))
+        call lambert_w(-1/e + 1d-9, w, n, ok)
+        call check_true('beside -1/e: two', ok .and. n == 2)
+        call check_true('either side of -1', abs(w(1) + w(2) + 2) < 1d-8 .and. w(1) > -1 .and. w(2) < -1)
+        call check_true('by sqrt(2e 1e-9)',  abs((w(1) - w(2))/2 - sqrt(2*e*1d-9)) < 1d-7)
+        ! the series and the solver agree where they meet (p = 1e-3)
+        call lambert_w((0.999d-3**2/2 - 1)/e, w, n, ok)
+        x = w(1)
+        call lambert_w((1.001d-3**2/2 - 1)/e, w, n, ok)
+        call check_true('series meets solver', ok .and. abs((w(1) - x) - 2d-6) < 1d-8)
+        write(*,'(4x,a,i0,a,i0)') 'lambert - passed: ',kpass-p0,'  failed: ',kfail-f0
+        if (kfail > f0) error stop 'Lambert W test failed'
+    end block lambert
 
-        x0 = 0.0d0
-        call modified_newton_raphson(f, x0, eps, res, 10)
-        call check_solution('Modified NR',res,ref)
+    ! The map of names to values (amap), and the table of functions
+    names: block
+        type(amap_t) :: map, copy
+        type(rpn_t)  :: a, r
+        complex(8)   :: z
+        integer      :: p0, f0, op
+        p0 = kpass; f0 = kfail
+        call check_true('an empty map holds nothing', map%size() == 0 .and. .not. map%contains('pi'))
+        call map%set('pi', 3.0d0)
+        call map%set('two_pi', 6.0d0)
+        call check_true('a name set is held', map%contains('pi') .and. map%size() == 2)
+        call check_true('with its value', map%get_value('two_pi') == 6.0d0)
+        call map%set('pi', 3.14d0)
+        call check_true('set again it is replaced, not added', &
+                        map%get_value('pi') == 3.14d0 .and. map%size() == 2)
+        call check_true('the start of a name is not the name', .not. map%contains('p'))
+        call check_true('nor is a longer one', .not. map%contains('pi_over_2'))
+        call check_true('nor one longer than any key', &
+                        .not. map%contains('two_pi          x'))
+        call check_true('a name not held has the out-of-band value', &
+                        map%get_value('e') == huge(0.0d0))
+        copy = map
+        call map%clear()
+        call check_true('cleared, it is empty', map%size() == 0 .and. .not. map%contains('pi'))
+        call check_true('and a copy is its own', copy%size() == 2 .and. copy%contains('pi'))
 
-    end block nsolns_1
+        call check_true('sin is a function', function_index('sin') > 0)
+        call check_true('by any of its names', &
+                        function_index('csc') == function_index('cosec') .and. function_index('csc') > 0)
+        call check_true('a number is not', function_index('12') == 0)
+        call check_true('nor is the start of a name', function_index('si') == 0)
+        call check_true('nor a blank', function_index(' ') == 0)
+        call check_true('sin has a matrix form, gamma has none', &
+                        function_of_matrix(function_index('sin')) == MAT_SPECTRAL .and. &
+                        function_of_matrix(function_index('gamma')) == MAT_NONE)
+        call a%set_value((4.0d0, 0.0d0))
+        r = apply_function(function_index('sqrt'), a)
+        call check_c('sqrt by the table', r%get_value(), (2.0d0, 0.0d0))
+        r = apply_function(function_index('1/'), a)
+        call check_c('1/ by the table', r%get_value(), (0.25d0, 0.0d0))
+        call a%set_value((90.0d0, 0.0d0))
+        r = apply_function(function_index('cos'), a)
+        z = r%get_value()
+        call check_true('cos of 90 degrees is exactly 0', z == 0)
+        do op = 1, 200
+            if (function_index('acoth') == op) exit
+        end do
+        call check_true('the table ends within its bounds', op <= 64)
+        write(*,'(4x,a,i0,a,i0)') 'names - passed: ', kpass - p0, '  failed: ', kfail - f0
+    end block names
 
-    ! Newton-Raphson: 2 solutions
-    nsolns_2: block
-        type(sframe_t), allocatable :: sframes(:)
- 
-        write(*,'(/a)') 'N-R with two solution: '
-        deb_out = .false.
-        f => s2_g
-     
-        call locate_solution_frames(f, 0.0d0, 'both', sframes)
-        
-        x0 = sframes(1)%get_mid_point()
-        call newton_raphson(f, x0, eps, res, 10)
-
-        ref = -1.68616308d0
-        call check_solution('Standard NR',res,ref)
-
-        x0 = sframes(2)%get_mid_point()
-        call modified_newton_raphson(f, x0, eps, res, 10)
-        ref = 0.788566183d0
-        call check_solution('Modified NR',res,ref)
-
-    end block nsolns_2
-    
-    nsolns_2a: block
-        real(8) :: solns(1)
-        write(*,'(/a)') 'N-R with two solution and built-in deflation: '
-        deb_out = .false.
-        f => s2_g
-        
-        x0 = 0.0d0
-        call newton_raphson(f, x0, eps, res, 10)
-
-        ref = 0.788566183d0
-        call check_solution('Standard NR',res,ref)
-
-        solns(1) = res%solution
-
-        x0 = 0.0d0
-        call newton_raphson(f, x0, eps, res, 10, solns)
-        
-        ref = -1.68616308d0
-        call check_solution('Standard NR',res,ref)
-
-    end block nsolns_2a
-
-    ! Newton-Raphson: 3 solutions
-    nsolns_3: block
-        real(8) :: solns(2)
-        type(sframe_t), allocatable :: sframes(:)
-        
-        write(*,'(/a)') 'N-R with three solution: '
-        deb_out = .false.
-        
-        f => s3_g ! 9**x - x**6
-        
-        call locate_solution_frames(f, x0, 'both', sframes)
-        
-        x0 = sframes(1)%get_mid_point()
-        call modified_newton_raphson(f, x0, eps, res, 10)
-
-        ref = -0.75769698d0
-        call check_solution('Modified NR',res,ref)
-        solns(1) = res%solution
-
-        !deb_out = .true.
-        x0 = sframes(2)%get_mid_point()
-        call modified_newton_raphson(f, x0, eps, res, solns=solns(1:1))
-        ref = 2.478052680d0
-        call check_solution('Modified NR',res,ref)
-        
-        solns(2) = res%solution
-        !deb_out = .true.
-
-        x0 = sframes(3)%get_mid_point()
-        ref = 3.0d0
-        call modified_newton_raphson(f, x0, eps, res, 200, solns)
-        call check_solution('Modified NR',res,ref)
-
-    end block nsolns_3
-
-    ! Newton-Raphson: 3 solutions
-    nr_hard: block
-        real(8) :: solns(2)
-        type(sframe_t), allocatable :: sframes(:)
-        
-        write(*,'(/a)') 'N-R with three solution (hard): '
-        deb_out = .false.
-        f => s4_g
-        
-        call locate_solution_frames(f, x0, 'both', sframes)
-        x0 = sframes(1)%get_mid_point()
-        call newton_raphson(f, x0, eps, res, 32)
-
-        ref = -0.913114982d0
-        call check_solution('Standard NR',res,ref)
-
-        ! Divide out first solution
-        solns(1) = res%solution
-
-        !deb_out = .true.
-        x0 = sframes(2)%get_mid_point()
-        call modified_newton_raphson(f, x0, eps, res, 100)
-
-        ref = 1.117681521d0
-        call check_solution('Modified NR',res,ref)
-
-        ! Divide out second solution
-        solns(2) = res%solution
-
-        x0 = sframes(3)%get_mid_point()
-        call modified_newton_raphson(f, x0, eps, res, 200)
-
-        ref = 36.0d0
-        call check_solution('Modified NR',res,ref)
-
-    end block nr_hard
-
-    nr_1: block
-        real(8) :: solns(1)
-        type(sframe_t), allocatable :: sframes(:)
-        
-        write(*,'(/a)') 'N-R 1: '
-        deb_out = .false.
-        f => nr1_g
-        
-        call locate_solution_frames(f, x0, 'both', sframes)
-        x0 = sframes(1)%get_mid_point()
-        call newton_raphson(f, x0, eps, res)
-
-        ref = -2.64518596d0
-        call check_solution('Standard NR',res,ref)
- 
-        ! Divide out first solution
-        solns(1) = res%solution
-        x0 = sframes(2)%get_mid_point()
-        call modified_newton_raphson(f, x0, eps, res)
-
-        ref = 0.83756123d0
-        call check_solution('Modified NR',res,ref)
-  
-    end block nr_1
-
-    if (nrfail > 0) error stop 'Newton-Raphson tests failed'
     stop
 
 contains
@@ -863,24 +790,5 @@ contains
         end if
     end subroutine check_r
 
-    subroutine check_solution(name, sln, ref)
-        character(*), intent(in)     :: name
-        type(res_info_t), intent(in) :: sln
-        real(8), intent(in)          :: ref
-
-        if (sln%solved) then
-            if (abs(sln%solution-ref) < 1.0d-8) then
-                write (*,'(4x,a,i0,a)') name//' - PASSED: ',sln%n_iterations,' iterations'
-            else
-                nrfail = nrfail + 1
-                write (*,'(4x,2(a,f0.8))') name//' - FAILED: ',sln%solution,' != ',ref
-            end if
-        else
-            nrfail = nrfail + 1
-            write (*,'(4x,a)') name//' - FAILED: iteration limit exceeded'
-        end if
-
-
-    end subroutine check_solution
 
 end program utest_numerical

@@ -14,8 +14,8 @@ topic, and `??words` searches it.
 
 ## Building
 
-The code is modern Fortran (submodules, parameterised derived types where the
-compiler supports them) and needs a recent compiler. It is built and tested
+The code is modern Fortran (submodules, type-bound procedures) and needs a
+recent compiler. It is built and tested
 with:
 
 | Compiler | Version tested | Notes |
@@ -46,6 +46,7 @@ make                  # ifx
 make F=<compiler>     # flang, gfortran, lfortran, aof, ifx
 make check            # unit tests, the functional tests and every example in MANUAL.md
 make tktest           # tests for the Tk front-end and the manual viewer
+make fuzz             # random sessions, looking for a crash or a hang (not part of check)
 ```
 
 The modules are in `src/`, the program in `app/` and the test programs in

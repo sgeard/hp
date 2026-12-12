@@ -3,33 +3,27 @@
 submodule (calc_state) calc_token_sm
     use hp_units, only: quantity_t, Q_NOT_QUANTITY, parse_quantity, is_unit
     use hp_sys, only: input_waiting
-    use hp_matrix, only: matrix_det, matrix_trace, matrix_norm
+    use hp_matrix, only: matrix_det, matrix_trace, matrix_norm, matrix_identity
+    use hp_lambert, only: lambert_w
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
 
 contains
 
     ! The calculator proper: one token applied to the stack and the modes
     module subroutine calc_token(command, ok)
-        use, intrinsic :: ieee_arithmetic
         character(*), intent(in) :: command
         logical, intent(out)     :: ok
 
-        real(8)                 :: r, im
         complex(8)              :: z
-        real(8), allocatable    :: tmp_seq(:)
-        complex(8), allocatable :: elems(:,:)
         type(rpn_t)             :: us, zs
-        integer                 :: m, idx, i
-        logical                 :: taken
-        integer, parameter      :: mem_block_size = 10
+        integer                 :: m
+        logical                 :: taken, known
 
 
         ! Whatever is not the calculator's leaves this block for the end
         calc: block
             ok = .true.
-            if (len_trim(command) == 0) then
-                return
-            end if
 
             if (verbosity > 0) then
                 write(*,'(a)') 'Applying: '//command
@@ -54,69 +48,11 @@ contains
                     if (taken) return
                 end if
             end if
+            ! (an open matrix just given up is no longer a list)
             if (in_sequence == 1) then
-                if (n_seq == 0 .and. command == '{') then
-                    ! How a matrix used to be entered: say so and pass it over
-                    call report_error('{ ??? a matrix is entered as [ [1 2] [3 4] ]')
-                    complex_mode = tmp_cmode
-                    mat_entry    = .true.
-                    mat_skip     = 2
-                    return
-                end if
-                if (n_seq == 0) call stats%clear()
-                if (command == '}') then
-                    in_sequence = 2
-                    complex_mode = tmp_cmode
-                    call calculate_stats
-
-                else
-                    ! All elements must be the same so either all x or all x,y
-                    ! (x;y in comma mode)
-                    idx = index(command,value_separator())
-                    if (n_seq == 0) then
-                        seq_is_x = (idx == 0)
-                    end if
-                    if (seq_is_x .neqv. (idx == 0)) then
-                        exit calc
-                    end if
-                    if (seq_is_x) then
-                        if (.not. read_number(command, r)) exit calc
-                        im = 0
-                    else
-                        ! a pair is exactly  x,y  -- reject a second separator or a missing half
-                        if (index(command(idx+1:),value_separator()) /= 0) exit calc
-                        if (.not. read_number(command(1:idx-1), r)) exit calc
-                        if (.not. read_number(command(idx+1:), im)) exit calc
-                    end if
-                    ! Initial allocation
-                    if (n_seq == 0 .and. .not. allocated(x_seq)) then
-                        allocate(x_seq(mem_block_size))
-                        if (.not. seq_is_x) then
-                            allocate(y_seq(mem_block_size))
-                        end if
-                    end if
-
-                    if (n_seq == size(x_seq)) then
-                        ! Expand array
-                        allocate(tmp_seq(n_seq + mem_block_size))
-                        tmp_seq(1:n_seq) = x_seq
-                        call move_alloc(tmp_seq, x_seq)
-                        if (.not. seq_is_x) then
-                            allocate(tmp_seq(n_seq + mem_block_size))
-                            tmp_seq(1:n_seq) = y_seq
-                            call move_alloc(tmp_seq, y_seq)
-                       end if
-                    end if
-                    n_seq = n_seq + 1
-                    x_seq(n_seq) = r
-                    if (.not. seq_is_x) then
-                        y_seq(n_seq) = im
-                    end if
-                    if (verbosity > 0) then
-                        print *,x_seq(1:n_seq)
-                    end if
-                end if
-                return
+                call list_token(command, taken, known)
+                if (.not. known) exit calc
+                if (taken) return
             end if
 
             select case(command)
@@ -136,6 +72,8 @@ contains
                 ! Start sequence
                 in_sequence = 1
                 n_seq = 0
+                call stats%clear()
+                stats_stale = .false.
                 ! Fresh arrays per sequence: an x-only sequence must not inherit a
                 ! missing/short y_seq from an earlier pair sequence (or vice versa)
                 if (allocated(x_seq)) deallocate(x_seq)
@@ -148,101 +86,20 @@ contains
 
             case('--')
                 if (matrix_unary('-', command)) return
-                call invoke_unary(chs_fr, command)
+                call invoke_unary(function_index('--'), command)
 
             case('^','↑')
                 if (.not. require_operands(1, command, matrix_ok=.true.)) return
                 call stack%push(stack%peek(1))
 
-            case('T')
-                if (.not. require_matrix(command)) return
-                zs = stack%peek(1)
-                call zs%set_matrix(transpose(zs%get_matrix()))
-                call stack%set(zs)
-
-            case('dim')
-                if (.not. require_matrix(command)) return
-                zs = stack%peek(1)
-                call stack%push(cmplx(zs%rows(), 0, 8))
-                call stack%push(cmplx(zs%cols(), 0, 8))
-
-            case('get')
-                ! A row col get: the element in x, the matrix kept in y
-                if (.not. require_operands(3, command, matrix_ok=.true.)) return
-                zs = stack%peek(3)
-                if (.not. zs%is_matrix()) then
-                    call report_error(command//' ??? needs a matrix')
-                    return
-                end if
-                if (.not. element_index(stack%peek(2), zs%rows(), command, m)) return
-                if (.not. element_index(stack%peek(1), zs%cols(), command, idx)) return
-                elems = zs%get_matrix()
-                us = stack%pop()
-                us = stack%pop()
-                call stack%push(elems(m, idx))
-
-            case('put')
-                ! A value row col put: the matrix with that element changed
-                if (.not. require_operands(4, command, matrix_ok=.true.)) return
-                zs = stack%peek(4)
-                if (.not. zs%is_matrix()) then
-                    call report_error(command//' ??? needs a matrix')
-                    return
-                end if
-                us = stack%peek(3)
-                if (us%is_matrix()) then
-                    call report_error(command//' ??? not for a matrix')
-                    return
-                end if
-                if (.not. element_index(stack%peek(2), zs%rows(), command, m)) return
-                if (.not. element_index(stack%peek(1), zs%cols(), command, idx)) return
-                elems = zs%get_matrix()
-                elems(m, idx) = cartesian_value(us)
-                call zs%set_matrix(elems)
-                us = stack%pop()
-                us = stack%pop()
-                us = stack%pop()
-                call stack%set(zs)
-
-            case('det', 'tr')
-                if (.not. require_matrix(command)) return
-                zs = stack%peek(1)
-                if (zs%rows() /= zs%cols()) then
-                    call report_error(command//' ??? needs a square matrix')
-                    return
-                end if
-                if (command == 'det') then
-                    z = matrix_det(zs%get_matrix())
-                else
-                    z = matrix_trace(zs%get_matrix())
-                end if
-                zs = stack%pop()
-                call stack%push(z)
-
-            case('norm')
-                if (.not. require_matrix(command)) return
-                zs = stack%pop()
-                call stack%push(cmplx(matrix_norm(zs%get_matrix()), 0, 8))
+            case('T','dim','get','put','det','tr','norm','idn','zero')
+                call matrix_command(command)
 
             case('sv', 'svd', 'rank', 'nullity', 'null', 'cond', 'pinv')
                 call singular_values(command)
 
             case('ev', 'eig')
                 call eigen_values(command)
-
-            case('idn')
-                if (.not. require_operands(1, command)) return
-                if (.not. matrix_size(stack%peek(1), command, m)) return
-                call zs%set_matrix(identity(m))
-                call stack%set(zs)
-
-            case('zero')
-                if (.not. require_operands(2, command)) return
-                if (.not. matrix_size(stack%peek(2), command, m)) return
-                if (.not. matrix_size(stack%peek(1), command, idx)) return
-                zs = stack%pop()
-                call zs%set_matrix(reshape([(cmplx(0, 0, 8), i = 1, m*idx)], [m, idx]))
-                call stack%set(zs)
 
             case('+')
                 if (.not. matrix_binary('+', command)) call invoke_binary(add_fr, command)
@@ -278,12 +135,6 @@ contains
                     exit calc
                 end if
 
-            case('>')
-                call invoke_unary(next_root_fr, command)
-
-            case('<')
-                call invoke_unary(previous_root_fr, command)
-
             case('%')
                 call invoke_binary(percent_fr, command)
                 ! In finance mode a percentage is an amount
@@ -314,16 +165,16 @@ contains
 
             case('_')
                 if (matrix_unary('_', command)) return
-                call invoke_unary(conj_fr, command)
+                call invoke_unary(function_index('_'), command)
 
             case('†','H')
                 ! The Hermitian conjugate; of a number, its conjugate
                 if (matrix_unary('H', command)) return
-                call invoke_unary(conj_fr, command)
+                call invoke_unary(function_index('_'), command)
 
             case('len','||')
                 if (complex_mode) then
-                    call invoke_unary(len_fr, command)
+                    call invoke_unary(function_index('len'), command)
                     ! Length is always reported as (x,0) and marked is_cartesian
                     zs = stack%peek(1)
                     call zs%set_value(is_cartesian=.true.)
@@ -350,10 +201,6 @@ contains
                if (.not. require_operands(1, command, matrix_ok=.true.)) return
                zs = stack%pop()
 
-            case('ri')
-               ! Swap real and imaginary parts
-                call invoke_unary(swap_real_imaginary_fr, command)
-
             case('to_pol')
                 ! Convert x + iy to r + i theta
                 if (.not. require_operands(1, command)) return
@@ -370,109 +217,7 @@ contains
                 if (matrix_unary('/', command)) return
                 if (.not. require_operands(1, command)) return
                 if (divisor_is_zero(command)) return
-                call invoke_unary(reciprocal_fr, command)
-
-            case('^2','sq')
-                call invoke_unary(power_2_fr, command)
-
-            case('^/2','sqrt','√')
-                call invoke_unary(sqrt_fr, command)
-
-            case('^3','cb')
-                call invoke_unary(power_3_fr, command)
-
-            case('^/3','cbrt')
-                call invoke_unary(cbrt_fr, command)
-
-            case('^*2','alog2')
-                call invoke_unary(exp_2_fr, command)
-
-            case('^*10','alog10','alog')
-                call invoke_unary(exp_10_fr, command)
-
-            case('exp')
-                call invoke_unary(exp_e_fr, command)
-
-            case('ln')
-                call invoke_unary(ln_fr, command)
-
-            case('log2')
-                call invoke_unary(log2_fr, command)
-
-            case('log10','log')
-                call invoke_unary(lg_fr, command)
-
-            case('sinh')
-                call invoke_unary(hsine_fr, command)
-
-            case('cosh')
-                call invoke_unary(hcosine_fr, command)
-
-            case('tanh')
-                call invoke_unary(htangent_fr, command)
-
-            case('sin')
-                call invoke_unary(sine_fr, command)
-
-            case('cos')
-                call invoke_unary(cosine_fr, command)
-
-            case('tan')
-                call invoke_unary(tangent_fr, command)
-
-            case('asin')
-                call invoke_unary(asine_fr, command)
-
-            case('asinh')
-                call invoke_unary(ahsine_fr, command)
-
-            case('acos')
-                call invoke_unary(acosine_fr, command)
-
-            case('acosh')
-                call invoke_unary(ahcosine_fr, command)
-
-            case('atan')
-                call invoke_unary(atangent_fr, command)
-
-            case('atanh')
-                call invoke_unary(ahtangent_fr, command)
-
-            case('sec')
-                call invoke_unary(secant_fr, command)
-
-            case('csc','cosec')
-                call invoke_unary(cosecant_fr, command)
-
-            case('cot')
-                call invoke_unary(cotangent_fr, command)
-
-            case('sech')
-                call invoke_unary(hsecant_fr, command)
-
-            case('csch','cosech')
-                call invoke_unary(hcosecant_fr, command)
-
-            case('coth')
-                call invoke_unary(hcotangent_fr, command)
-
-            case('asec')
-                call invoke_unary(asecant_fr, command)
-
-            case('acsc','acosec')
-                call invoke_unary(acosecant_fr, command)
-
-            case('acot')
-                call invoke_unary(acotangent_fr, command)
-
-            case('asech')
-                call invoke_unary(ahsecant_fr, command)
-
-            case('acsch','acosech')
-                call invoke_unary(ahcosecant_fr, command)
-
-            case('acoth')
-                call invoke_unary(ahcotangent_fr, command)
+                call invoke_unary(function_index('1/'), command)
 
             case('atan2')
                 ! the angle of a point: there is none for complex coordinates
@@ -484,45 +229,8 @@ contains
                 end if
                 call invoke_binary(atangent2_fr, command)
 
-            case('gamma')
-                call invoke_unary(gamma_fr, command)
-
             case('W')
-                ! Can be two results so need to do something special have_expression
-                block
-                    real(8), allocatable :: r(:)
-                    complex(8) :: cv
-                    if (.not. require_operands(1, command)) return
-                    zs = stack%peek(1)
-                    cv = cartesian_value(zs)
-                    if (cv%im /= 0) then
-                        call report_error(command//' ??? needs a real number')
-                        return
-                    end if
-                    call zs%set_value(cv, is_cartesian=.true.)
-                    if (abs(cv%re + exp(-1.0d0)) < 1.0d-8) then
-                        call zs%set_value(cmplx(-1.0d0,0,8))
-                        call stack%set(zs,1)
-                    else if (abs(cv%re) < 1.0d-9) then
-                        call zs%set_value(cmplx(0.0d0,0,8))
-                        call stack%set(zs,1)
-                    else if (cv%re > -exp(-1.0d0)) then
-                        r = w_fr(zs)
-                        if (size(r) == 2) then
-                            ! Second root to y via a real push so the stack
-                            ! count includes it, first root replaces x
-                            call zs%set_value(cmplx(r(2),0,8))
-                            call stack%set(zs,1)
-                            call zs%set_value(cmplx(r(1),0,8))
-                            call stack%push(zs)
-                        else
-                            call zs%set_value(cmplx(r(1),0,8))
-                            call stack%set(zs,1)
-                        end if
-                    else
-                        call report_error(command//' ??? out of range, needs -1/e or more')
-                    end if
-                end block
+                call apply_lambert(command)
 
             case('S','Σ')
                 call add_to_data(command)
@@ -541,6 +249,7 @@ contains
                 ! y on the line fitted to the last list of points
                 if (.not. require_operands(1, command)) return
                 zs = stack%peek(1)
+                call need_stats()
                 if (.not. stats%contains('a')) then
                     call report_error(command//' ??? no fitted line')
                 else if (.not. zs%is_real()) then
@@ -555,62 +264,30 @@ contains
                 if (.not. require_operands(1, command)) return
                 zs = stack%peek(1)
                 if (zs%is_nonnegative_real()) then
-                    call invoke_unary(fact_fr, command)
+                    call invoke_unary(function_index('!'), command)
                 else
                     call report_error(command//' ??? needs a real number, 0 or more')
                 end if
 
-            case('ncr')
+            case('ncr','npr')
                 if (.not. require_operands(2, command)) return
                 zs = stack%peek(1)
                 us = stack%peek(2)
                 if (zs%is_nonnegative_real() .and. us%is_nonnegative_real()) then
-                    call invoke_binary(ncr_fr, command)
+                    if (command == 'ncr') then
+                        call invoke_binary(ncr_fr, command)
+                    else
+                        call invoke_binary(npr_fr, command)
+                    end if
                 else
                     call report_error(command//' ??? needs real numbers, 0 or more')
                 end if
 
-            case('npr')
-                if (.not. require_operands(2, command)) return
-                zs = stack%peek(1)
-                us = stack%peek(2)
-                if (zs%is_nonnegative_real() .and. us%is_nonnegative_real()) then
-                    call invoke_binary(npr_fr, command)
-                else
-                    call report_error(command//' ??? needs real numbers, 0 or more')
-                end if
-
-            case('m0+','m1+','m2+','m3+','m4+','m5+','m6+','m7+','m8+','m9+', &
-                 'mi+','m(i)+')
-               if (.not. require_operands(1, command)) return
-               if (.not. memory_named(command(2:len_trim(command)-1), command, m)) return
-               if (.not. memory_is_number(m, command)) return
-               mem(m) = mem(m) + stack%peek(1)
-               if (fin_mode) call tidy_value(mem(m), CLEAN)
-
-            case('m0-','m1-','m2-','m3-','m4-','m5-','m6-','m7-','m8-','m9-', &
-                 'mi-','m(i)-')
-               if (.not. require_operands(1, command)) return
-               if (.not. memory_named(command(2:len_trim(command)-1), command, m)) return
-               if (.not. memory_is_number(m, command)) return
-               mem(m) = mem(m) - stack%peek(1)
-               if (fin_mode) call tidy_value(mem(m), CLEAN)
-
-            case('m0*','m1*','m2*','m3*','m4*','m5*','m6*','m7*','m8*','m9*', &
-                 'mi*','m(i)*')
-               if (.not. require_operands(1, command)) return
-               if (.not. memory_named(command(2:len_trim(command)-1), command, m)) return
-               if (.not. memory_is_number(m, command)) return
-               mem(m) = mem(m) * stack%peek(1)
-               if (fin_mode) call tidy_value(mem(m), CLEAN)
-
-            case('m0/','m1/','m2/','m3/','m4/','m5/','m6/','m7/','m8/','m9/', &
-                 'mi/','m(i)/')
-               if (.not. require_operands(1, command)) return
-               if (.not. memory_named(command(2:len_trim(command)-1), command, m)) return
-               if (.not. memory_is_number(m, command)) return
-               mem(m) = mem(m) / stack%peek(1)
-               if (fin_mode) call tidy_value(mem(m), CLEAN)
+            case('m0+','m1+','m2+','m3+','m4+','m5+','m6+','m7+','m8+','m9+','mi+','m(i)+', &
+                 'm0-','m1-','m2-','m3-','m4-','m5-','m6-','m7-','m8-','m9-','mi-','m(i)-', &
+                 'm0*','m1*','m2*','m3*','m4*','m5*','m6*','m7*','m8*','m9*','mi*','m(i)*', &
+                 'm0/','m1/','m2/','m3/','m4/','m5/','m6/','m7/','m8/','m9/','mi/','m(i)/')
+               call memory_arithmetic(command)
 
             case('st0','st1','st2','st3','st4','st5','st6','st7','st8','st9', &
                  'sti','st(i)')
@@ -693,21 +370,7 @@ contains
                if (.not. listing) veMode = .false.
 
             case('?')
-               write(6,advance='no',fmt='(a)') 'Status: '
-               write(6,advance='no',fmt='(2a)') merge('degrees','radians',degrees_mode),' ; '
-               write(6,advance='no',fmt='(a,i0)') 'dp = ',get_places()
-               if (get_int_display()) write(6,advance='no',fmt='(a)') ' ; ints'
-               if (complex_mode) then
-                  write(6,advance='no',fmt='(a)') ' ; mode = complex'
-               else
-                  write(6,advance='no',fmt='(a)') ' ; mode = real'
-                  if (real_results) write(6,advance='no',fmt='(a)') ' ; rres'
-               end if
-               write(6,advance='no',fmt='(2a)') ' ; decimal = ',merge('comma','point',decimal_mark() == ',')
-               if (fin_mode) write(6,advance='no',fmt='(a)') ' ; finance'
-               write(6,advance='no',fmt='(2a)') ' ; units = ',unit_to%names()
-               write(6,advance='no',fmt='(a,i0)') ' ; stack size = ',stack%get_size()
-               write(6,'(a/)') ''
+               call print_status()
 
             case('to','→','->')
                pending_to = .true.
@@ -747,63 +410,15 @@ contains
                call help
 
             case default
-                ! Units: '→mm' sets a target; a bare unit name converts x; a
-                ! quantity literal pushes its metric value. Anything else keeps
-                ! the reading below.
-                if (index(command, '→') == 1) then
-                    call set_to(command(len('→')+1:))
-                    return
-                end if
-                if (index(command, '->') == 1) then
-                    call set_to(command(len('->')+1:))
-                    return
-                end if
-                if (is_unit(command)) then
-                    call apply_unit(command)
-                    return
-                end if
-                quantity: block
-                    type(quantity_t) :: q
-                    character(len=:), allocatable :: s
-                    call unit_to%set_angle(degrees_mode)
-                    q = parse_quantity(command, decimal_mark(), unit_to)
-                    if (q%status == Q_NOT_QUANTITY) exit quantity
-                    if (q%ok()) then
-                        call stack%push(cmplx(q%value,0.0d0,8))
-                        if (interactive) then
-                            call to_string(q%value, s)
-                            write(6,'(a)') command//' = '//s//' '//q%label()
-                        end if
-                    else
-                        call report_error(command//' ??? '//q%reason())
-                    end if
-                    return
-                end block quantity
-
-                ! A value: a statistic by name (real mode), or a number, a
-                ! constant or a complex number in any of its forms
-                value: block
-                    logical :: cart
-                    if (.not. complex_mode .and. .not. constants%contains(command) &
-                        .and. stats%contains(command)) then
-                        call stack%push(cmplx(stats%get_value(command),0.0d0,8))
-                        exit value
-                    end if
-                    if (.not. read_value(command, z, cart)) exit calc
-                    if (cart .or. complex_mode) then
-                        call stack%push(z, cart)
-                    else
-                        ! real mode works on cartesian values only
-                        call zs%set_value(z, is_cartesian=.false.)
-                        call stack%push(to_cartesian(zs))
-                    end if
-                end block value
+                call other_token(command, known)
+                if (.not. known) exit calc
             end select
             return
         end block calc
 
-        ! Not the calculator's: a label of the program, or unknown
-        if (prog%find(command) > 0) then
+        ! Not the calculator's: a label of the program, or unknown. In an open
+        ! list a name is never a label: it would be dropped without a word.
+        if (in_sequence /= 1 .and. prog%find(command) > 0) then
             call_label = command
         else
             call report_error(command//' ???')
@@ -811,5 +426,257 @@ contains
         return
 
     end subroutine calc_token
+
+    ! The commands that make a matrix, take one apart or give a number of one
+    subroutine matrix_command(command)
+        character(*), intent(in) :: command
+        complex(8)              :: z
+        complex(8), allocatable :: elems(:,:)
+        type(rpn_t)             :: us, zs
+        integer                 :: m, idx, i
+
+        select case (command)
+        case('T')
+            if (.not. require_matrix(command)) return
+            zs = stack%peek(1)
+            call zs%set_matrix(transpose(zs%get_matrix()))
+            call stack%set(zs)
+
+        case('dim')
+            if (.not. require_matrix(command)) return
+            zs = stack%peek(1)
+            call stack%push(cmplx(zs%rows(), 0, 8))
+            call stack%push(cmplx(zs%cols(), 0, 8))
+
+        case('get')
+            ! A row col get: the element in x, the matrix kept in y
+            if (.not. require_operands(3, command, matrix_ok=.true.)) return
+            zs = stack%peek(3)
+            if (.not. zs%is_matrix()) then
+                call report_error(command//' ??? needs a matrix')
+                return
+            end if
+            if (.not. element_index(stack%peek(2), zs%rows(), command, m)) return
+            if (.not. element_index(stack%peek(1), zs%cols(), command, idx)) return
+            elems = zs%get_matrix()
+            us = stack%pop()
+            us = stack%pop()
+            call stack%push(elems(m, idx))
+
+        case('put')
+            ! A value row col put: the matrix with that element changed
+            if (.not. require_operands(4, command, matrix_ok=.true.)) return
+            zs = stack%peek(4)
+            if (.not. zs%is_matrix()) then
+                call report_error(command//' ??? needs a matrix')
+                return
+            end if
+            us = stack%peek(3)
+            if (us%is_matrix()) then
+                call report_error(command//' ??? not for a matrix')
+                return
+            end if
+            if (.not. element_index(stack%peek(2), zs%rows(), command, m)) return
+            if (.not. element_index(stack%peek(1), zs%cols(), command, idx)) return
+            elems = zs%get_matrix()
+            elems(m, idx) = cartesian_value(us)
+            call zs%set_matrix(elems)
+            us = stack%pop()
+            us = stack%pop()
+            us = stack%pop()
+            call stack%set(zs)
+
+        case('det', 'tr')
+            if (.not. require_matrix(command)) return
+            zs = stack%peek(1)
+            if (zs%rows() /= zs%cols()) then
+                call report_error(command//' ??? needs a square matrix')
+                return
+            end if
+            if (command == 'det') then
+                z = matrix_det(zs%get_matrix())
+            else
+                z = matrix_trace(zs%get_matrix())
+            end if
+            zs = stack%pop()
+            call stack%push(z)
+
+        case('norm')
+            if (.not. require_matrix(command)) return
+            zs = stack%pop()
+            call stack%push(cmplx(matrix_norm(zs%get_matrix()), 0, 8))
+
+        case('idn')
+            if (.not. require_operands(1, command)) return
+            if (.not. matrix_size(stack%peek(1), command, m)) return
+            call zs%set_matrix(matrix_identity(m))
+            call stack%set(zs)
+
+        case('zero')
+            if (.not. require_operands(2, command)) return
+            if (.not. matrix_size(stack%peek(2), command, m)) return
+            if (.not. matrix_size(stack%peek(1), command, idx)) return
+            zs = stack%pop()
+            call zs%set_matrix(reshape([(cmplx(0, 0, 8), i = 1, m*idx)], [m, idx]))
+            call stack%set(zs)
+        end select
+    end subroutine matrix_command
+
+    ! Lambert W of a real x. Where there are two answers both go on the
+    ! stack: W0 takes the place of x and W-1 is pushed, so the stack count
+    ! includes it
+    subroutine apply_lambert(command)
+        character(*), intent(in) :: command
+        type(rpn_t) :: zs
+        real(8)     :: w(2)
+        integer     :: n
+        logical     :: found
+        complex(8)  :: cv
+
+        if (.not. require_operands(1, command)) return
+        zs = stack%peek(1)
+        cv = cartesian_value(zs)
+        if (cv%im /= 0) then
+            call report_error(command//' ??? needs a real number')
+            return
+        end if
+        call lambert_w(cv%re, w, n, found)
+        if (.not. found) then
+            call report_error(command//' ??? no answer found')
+        else if (n == 0) then
+            call report_error(command//' ??? out of range, needs -1/e or more')
+        else
+            call zs%set_value(cmplx(w(1),0,8), is_cartesian=.true.)
+            call stack%set(zs,1)
+            if (n == 2) then
+                call zs%set_value(cmplx(w(2),0,8))
+                call stack%push(zs)
+            end if
+        end if
+    end subroutine apply_lambert
+
+    ! m0+ and the like: x added to a memory, taken from it, or the memory
+    ! multiplied or divided by x. The new value is worked out and checked
+    ! before it is stored: a memory, like the stack, never holds an
+    ! Infinity or a NaN
+    subroutine memory_arithmetic(command)
+        character(*), intent(in) :: command
+        type(rpn_t) :: us, zs
+        complex(8)  :: z
+        integer     :: m, idx
+
+        m = len_trim(command)
+        if (.not. require_operands(1, command)) return
+        if (.not. memory_named(command(2:m-1), command, idx)) return
+        if (.not. memory_is_number(idx, command)) return
+        zs = stack%peek(1)
+        select case (command(m:m))
+        case ('+')
+            us = mem(idx) + zs
+        case ('-')
+            us = mem(idx) - zs
+        case ('*')
+            us = mem(idx) * zs
+        case ('/')
+            if (divisor_is_zero(command)) return
+            us = mem(idx) / zs
+        end select
+        if (fin_mode) call tidy_value(us, CLEAN)
+        z = us%get_value()
+        if (.not. (ieee_is_finite(z%re) .and. ieee_is_finite(z%im))) then
+            call report_error(command//' ??? out of range')
+            return
+        end if
+        mem(idx) = us
+    end subroutine memory_arithmetic
+
+    ! '?': the modes on one line
+    subroutine print_status()
+        write(6,advance='no',fmt='(a)') 'Status: '
+        write(6,advance='no',fmt='(2a)') merge('degrees','radians',degrees_mode),' ; '
+        write(6,advance='no',fmt='(a,i0)') 'dp = ',get_places()
+        if (get_int_display()) write(6,advance='no',fmt='(a)') ' ; ints'
+        if (complex_mode) then
+           write(6,advance='no',fmt='(a)') ' ; mode = complex'
+        else
+           write(6,advance='no',fmt='(a)') ' ; mode = real'
+           if (real_results) write(6,advance='no',fmt='(a)') ' ; rres'
+        end if
+        write(6,advance='no',fmt='(2a)') ' ; decimal = ',merge('comma','point',decimal_mark() == ',')
+        if (fin_mode) write(6,advance='no',fmt='(a)') ' ; finance'
+        write(6,advance='no',fmt='(2a)') ' ; units = ',unit_to%names()
+        write(6,advance='no',fmt='(a,i0)') ' ; stack size = ',stack%get_size()
+        write(6,'(a/)') ''
+    end subroutine print_status
+
+    ! A token that is no command by name: a function of one number, a unit,
+    ! a quantity or a value. `known` is false when it is none of them.
+    subroutine other_token(command, known)
+        character(*), intent(in) :: command
+        logical, intent(out)     :: known
+        type(quantity_t) :: q
+        character(len=:), allocatable :: s
+        type(rpn_t) :: zs
+        complex(8)  :: z
+        logical     :: cart
+        integer     :: op
+        real(8)     :: x
+
+        known = .true.
+        ! A function of one number, by its row of the table
+        op = function_index(command)
+        if (op > 0) then
+            call invoke_unary(op, command)
+            return
+        end if
+        ! Units: '→mm' sets a target; a bare unit name converts x; a
+        ! quantity literal pushes its metric value. Anything else keeps
+        ! the reading below.
+        if (index(command, '→') == 1) then
+            call set_to(command(len('→')+1:))
+            return
+        end if
+        if (index(command, '->') == 1) then
+            call set_to(command(len('->')+1:))
+            return
+        end if
+        if (is_unit(command)) then
+            call apply_unit(command)
+            return
+        end if
+        call unit_to%set_angle(degrees_mode)
+        q = parse_quantity(command, decimal_mark(), unit_to)
+        if (q%status /= Q_NOT_QUANTITY) then
+            if (q%ok()) then
+                call stack%push(cmplx(q%value,0.0d0,8))
+                if (interactive .and. abs(q%value) <= huge(q%value)) then
+                    call to_string(q%value, s)
+                    write(6,'(a)') command//' = '//s//' '//q%label()
+                end if
+            else
+                call report_error(command//' ??? '//q%reason())
+            end if
+            return
+        end if
+
+        ! A value: a statistic by name (real mode), or a number, a
+        ! constant or a complex number in any of its forms
+        if (.not. complex_mode .and. .not. constants%contains(command)) then
+            if (stat_value(command, x)) then
+                call stack%push(cmplx(x,0.0d0,8))
+                return
+            end if
+        end if
+        known = read_value(command, z, cart)
+        if (.not. known) return
+        if (cart .or. complex_mode) then
+            call stack%push(z, cart)
+        else
+            ! real mode works on cartesian values only
+            call zs%set_value(z, is_cartesian=.false.)
+            call stack%push(to_cartesian(zs))
+        end if
+    end subroutine other_token
+
 
 end submodule calc_token_sm

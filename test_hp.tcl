@@ -35,7 +35,11 @@ proc check {opts com_string ref} {
     } else {
         set harg [list {*}$opts "$com_string ="]
     }
-    set result [exec -ignorestderr -- {*}$hp_cmd {*}$harg]
+    # hp ending badly (a crash) is this check's failure, not the suite's end
+    if {[catch {exec -ignorestderr -- {*}$hp_cmd {*}$harg} result]} {
+        fail "'$com_string' => hp failed: [lindex [split $result \n] end], expected '$ref'"
+        return
+    }
     # Only report the first line if the test passes
     set brief_ref [lindex [split "$ref" \n] 0]
     if {$result eq $ref } {
@@ -1060,7 +1064,7 @@ check_lines {-w} {{prgm lbl .a 1 + stop 2 + rtn prgm} {1 .a} cont} "0
 # `make wintest` runs hp.exe through podman and wine, where its standard input
 # is not a Windows pipe and cannot be looked into: the checks that depend on
 # a line being seen while a program runs are skipped there, and say so.
-set sees_input [expr {$hp_cmd eq {./hp}}]
+set sees_input [expr {[llength $hp_cmd] == 1}]
 
 # A live session: hp -w on a pipe, each line sent after a wait in ms. Returns
 # what hp wrote and how long it all took. A session that only makes sense if
@@ -1960,7 +1964,9 @@ check {} "fix4 \[\[1 2]\[3 4]] atan tan" "\[ \[1.0000 2.0000] \[3.0000 4.0000] ]
 check {} "fix4 \[\[3 1]\[1 3]] asec sec" "\[ \[3.0000 1.0000] \[1.0000 3.0000] ]"
 check {} "fix4 \[\[3 1]\[1 3]] acsc csc" "\[ \[3.0000 1.0000] \[1.0000 3.0000] ]"
 check {} "fix4 \[\[2 1]\[1 2]] acot cot" "\[ \[2.0000 1.0000] \[1.0000 2.0000] ]"
-check {} "fix4 \[\[3 1]\[1 3]] csc \[\[3 1]\[1 3]] sin *" "\[ \[1.0000 0.0000] \[0.0000 1.0000] ]"
+# to nine places: the off-diagonal elements are rounding residue (e-17), an
+# exact 0 only by the luck of the build
+check {} "fix4 \[\[3 1]\[1 3]] csc \[\[3 1]\[1 3]] sin * 1e9 * nint 1e9 /" "\[ \[1.0000 0.0000] \[0.0000 1.0000] ]"
 
 # hyperbolic functions: sinh + cosh is exp, whatever the angle mode
 check {} "fix4 \[\[1 2]\[3 4]] sinh \[\[1 2]\[3 4]] cosh +" "\[ \[51.9690 74.7366] \[112.1048 164.0738] ]"
@@ -2354,6 +2360,252 @@ check ""   "\[ 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25
 check "-v -w" {1 2 + terse 3 +}    "x: 6"
 check "-v -w" {1 mT 2}             "y: 1\nx: 2"
 check "-v"    {1 terse 2}          "2"
+
+# --- review of 2026-12-12 ---------------------------------------------------
+# log and alog are exact at the powers of ten
+check ""   {1000 log int}            "3"
+check ""   {1e15 log int}            "15"
+check ""   {1e22 log}                "22"
+check ""   {1e-3 log}                "-3"
+check ""   {3 alog 1000 -}           "0"
+check ""   {-3 alog}                 "0.001000"
+check "-c" {1000 log int}            "3"
+# the largest double is a number like any other
+check ""   {1.7976931348623157e308}  "179.769313E+306"
+# a small value is not zero: parts are negligible beside the modulus, not beside 1
+check ""   {1e-45 3 ^/x}             "1.000000E-15"
+check ""   {1e-30 2 ^/x}             "1.000000E-15"
+check ""   {1e-20 to_pol to_cart}    "10.000000E-21"
+check "-c" {(1e-15,90)p 2 *}         "2.000000E-15∠90"
+check "-c" {(1e-15,90)p abs}         "1.000000E-15"
+check "-c" {(1e-15,90)p sqrt}        "31.622777E-09∠45"
+check "-c" {(1,90)p to_cart}         "i"
+check "-c" {(1e10,90)p to_cart}      "10.000000E+09i"
+# ncr and npr: more taken than there are is 0, and a count beyond the
+# integers is out of range at once, not a wrong 1
+check ""   {200 300 npr}             "0"
+check ""   {200 300 ncr}             "0"
+check ""   {1e12 3e9 npr}            "npr ??? out of range\n3.000000E+09"
+check ""   {1e12 3e9 ncr}            "ncr ??? out of range\n3.000000E+09"
+check ""   {1e9 4e8 ncr}             "ncr ??? out of range\n400.000000E+06"
+check ""   {52 5 ncr}                "2598960"
+check ""   {5 2 npr}                 "20"
+check ""   {5 0 npr}                 "1"
+check ""   {5 5 npr}                 "120"
+check ""   {4 2.5 ncr}               "5.432489"
+# a whole root of any size: its roots are worked out as they are asked for
+check ""   {2 1e9 ^/x}               "1.000000"
+check ""   {2 3e9 ^/x}               "1.000000"
+check "-c" {1 3 ^/x >}               "-0.500000+0.866025i"
+check "-c" {1 3 ^/x <}               "-0.500000-0.866025i"
+check "-c" {1 3 ^/x > > >}           "1"
+check ""   {-8 3 ^/x}                "-2"
+check ""   {-1 3 ^/x <}              "0.500000+0.866025i"
+check ""   {-1 3 ^/x < >}            "-1"
+# undo after a change of angle unit: the last calculation, in the new unit
+check "-c" {(1,90)p 2 * rad undo}    "2"
+check "-c" {(1,90)p 2 * rad undo xy} "1∠1.570796"
+check "-c" {(1,90)p rad deg}         "1∠90"
+# a memory never holds an Infinity or a NaN
+check ""   {5 st1 0 m1/ rc1}         "m1/ ??? division by zero\n5"
+check ""   {1e308 st1 10 m1* rc1}    "m1* ??? out of range\n100.000000E+306"
+check ""   {5 st1 2 m1+ 3 m1* 5 m1- 4 m1/ rc1}  "4"
+check "-c" {(1,90)p st1 (1,0) m1+ rc1}    "1.414214∠45"
+check "-c" {(2,90)p st1 (2,0)p m1* rc1}   "4∠90"
+check "-c" {(2,90)p st1 (2,0)p m1/ rc1}   "1∠90"
+check "-c" {(1,90)p st1 (1,0)p m1- rc1}   "1.414214∠135"
+# mod in finance mode with a quotient beyond the default integer
+check "-fin" {30000000000 7 mod}     "5.000000"
+check "-fin" {3000000000 1 mod}      "0.000000"
+check "-fin" {0.3 0.1 mod}           "0.000000"
+check "-fin" {-7 3 mod}              "2.000000"
+# points all at one x have no fitted line, and a constant has no spread
+check ""   {{ 0.1,1 0.1,2 0.1,3 } a}     "a ???\n0"
+check ""   {{ 0.1,1 0.1,2 0.1,3 } sx}    "0"
+check ""   {{ 0.1,1 0.1,2 0.1,3 } ux 0.1 -}  "0"
+check ""   {{ 0.1 0.1 0.1 } sx}          "0"
+# the modulus of a large value
+check "-c" {1e200 len}               "100.000000E+198"
+check "-c" {1e200 to_pol}            "100.000000E+198∠0"
+# a name in a list is never a label; = and q end an open list
+check ""   {prgm lbl .f 2 * rtn prgm { 1 .f 3 } n}   ".f ???\n2"
+check ""   "{ 1 2"                   "= ??? list not closed\n0"
+# a list that outgrows its first allocation
+check ""   {{ 1 2 3 4 5 6 7 8 9 10 11 12 } sumx}   "78"
+# a tab separates as a space does
+check ""   "1\t2 +"                  "3"
+# an argument and a typed line of any length (a 16 by 16 matrix is 1800 characters)
+set big "\[ [join [lrepeat 16 "\[[join [lrepeat 16 1.2345] { }]\]"] { }] \] tr"
+check ""   $big                      "19.752000"
+check_lines {} [list $big]           "0\n19.752000"
+# input that cannot be read ends the session (it used to loop for ever).
+# Only where hp is run directly: the directory is the host's.
+if {[llength $hp_cmd] == 1} {
+    set status [catch {exec -ignorestderr -- {*}$hp_cmd -np < /} out]
+    if {[llength [split $out \n]] < 6} {
+        pass "a read error ends the session"
+    } else {
+        fail "a read error => '[string range $out 0 200]'"
+    }
+}
+# Lambert W over its whole range (it used to give up above about 1e20, and
+# to call anything within 1e-9 of 0, or 1e-8 of -1/e, the limit itself)
+check ""   {1e30 W}                  "64.904634"
+check ""   {1e100 W}                 "224.843106"
+check ""   {1e300 W}                 "684.247209"
+check ""   {1.7976931348623157e308 W}  "703.227033"
+check ""   {1e-10 W}                 "100.000000E-12"
+check ""   {1e-300 W}                "1.000000E-300"
+check ""   {0 W}                     "0"
+check ""   {-1e-9 W}                 "-23.897020"
+check ""   {-1e-9 W xy}              "-1.000000E-09"
+check ""   {-1e-300 W}               "-697.322776"
+check ""   {-0.36787944 W}           "-1.000080"
+check ""   {-0.36787944 W xy}        "-0.999920"
+check ""   {-1 exp -- W}             "-1"
+check ""   {-0.2 W 1 + exp}          "0.213816"
+check ""   {5 W ^ exp *}             "5"
+check ""   {-0.3 W ^ exp *}          "-0.300000"
+check ""   {-0.3 W xy ^ exp *}       "-0.300000"
+check ""   {2 3 -0.2 W + +}          "0.198188"
+# In degrees the circular functions are exact at the quarter turns
+check ""   {90 cos}                  "0"
+check ""   {180 sin}                 "0"
+check ""   {270 cos}                 "0"
+check ""   {360 sin}                 "0"
+check ""   {-90 sin}                 "-1"
+check ""   {-180 cos}                "-1"
+check ""   {450 sin}                 "1"
+check ""   {180 tan}                 "0"
+check ""   {90 cot}                  "0"
+check ""   {180 sec}                 "-1"
+check ""   {270 csc}                 "-1"
+check ""   {1e15 90 * cos}           "1"
+check ""   {1e15 sin}                "-0.984808"
+# where there is no finite value the result is still a (large) number, so
+# that the tangent of a sum goes through it
+check ""   {90 tan 1e16 / int}       "1"
+check ""   {90 tan 1 tan + 1 90 tan 1 tan * - /}   "-57.289962"
+check ""   {0 cot}                   "cot ??? out of range\n0"
+# radians are as they were, and so is complex mode
+check ""   {radians pi 2 / cos 1e17 * int}  "6"
+check "-c" {(90,0) cos}              "-0.448074"
+# a complex exponent
+check "-c" {i i ^x}                  "0.207880"
+check "-c" {2 i ^x}                  "0.769239+0.638961i"
+check ""   {2 i ^x}                  "0.769239+0.638961i"
+check "-c" {e i pi * ^x}             "-1"
+check "-c" {1+i 2+3i ^x}             "-0.163451+0.096005i"
+check "-c" {(1,90)p (0,1) ^x}        "0.207880∠0"
+check "-c" {0 1+i ^x}                "0"
+check "-c" {0 i ^x}                  "^x ??? out of range\ni"
+check "-c" {2 3 ^x}                  "8"
+check "-c" {i 2 ^x}                  "-1"
+# a list longer than ten values, and of points
+check ""   {{ 1 2 3 4 5 6 7 8 9 10 11 12 13 } ux}      "7"
+check ""   {{ 1 2 3 4 5 6 7 8 9 10 11 12 13 } n}       "13"
+check ""   {{ 1,2 2,4 3,6 4,8 5,10 6,12 7,14 8,16 9,18 10,20 11,22 12,24 } a}   "2"
+check ""   {{ 1,2 2,4 3,6 4,8 5,10 6,12 7,14 8,16 9,18 10,20 11,22 12,24 } maxy}   "24"
+# a total kept a value at a time: the results are worked out when asked for
+check ""   {1 S 2 S 3 S 4 S ux}              "2.500000"
+check ""   {1 S 2 S 3 S 4 S sumx2}           "30"
+check ""   {1 S n 2 S n +}                   "3"
+check ""   {1 S 2 S undo sumx}               "1"
+check ""   {5 S 7 S cls 3 S ux}              "3"
+check ""   {{ 1,2 3,4 } 5 6 S 3 fit}         "3.473684"
+check ""   {{ 1,2 3,4 } 5 6 S corr}          "0.953821"
+check ""   {{ 5 6 } 1 S 2 S { 3 } ux}        "3"
+check ""   {1 S 2 S 3 S stat}  " n = 3                   x\n mean         ux         2\n s.d.         sx         1\n pop s.d.     px  0.816497\n sum        sumx         6\n sum sq    sumx2        14\n min        minx         1\n lower q     lqx  1.500000\n median       mx         2\n upper q     uqx  2.500000\n max        maxx         3\n0"
+# every result has a value by name after a list of points
+foreach name {n ux px sx sumx sumx2 minx lqx mx uqx maxx uy py sy sumy sumy2
+              miny lqy my uqy maxy sumxy cov a b corr r2} {
+    check "" "{ 1,2 2,3 4,9 } $name 0 *" "0"
+}
+check ""   {{ 1 2 } uy}                      "uy ???\n0"
+# the roots, round both ways
+check ""   {8 3 ^/x < <}                     "-1+1.732051i"
+check ""   {16 4 ^/x < < < <}                "2"
+check ""   {16 4 ^/x > <}                    "2"
+check ""   {2 < >}                           "2"
+
+# --- the crash hunt of 2026-12-12 ----------------------------------------------
+# a function that solves or integrates itself
+check ""   {prgm lbl .f solve .f rtn prgm 1 2 solve .f}   "solve .f ??? nested too deep\n2"
+check ""   {prgm lbl .f 0 1 integ .f rtn prgm 1 2 integ .f}   "integ .f ??? nested too deep\n2"
+check ""   {prgm lbl .h sq 2 - rtn lbl .k 0 1 integ .h rtn prgm 0 1 integ .k}   "-1.666667"
+# a number too long to be one (768 digits stopped flang and aof)
+check ""   "[string repeat 7 800] 2 3 +"     "[string repeat 7 800] ???\n5"
+check ""   "[string repeat 7 800]mm 2 3 +"   "[string repeat 7 800]mm ???\n5"
+check ""   "[string repeat 7 300] 1e290 / int 1e9 /"   "7.777778"
+# a result asked for after the old form of a matrix
+check ""   {5 S { {1 2} {3 4} } mx}          "{ ??? a matrix is entered as \[ \[1 2\] \[3 4\] \]\nmx ???\n0"
+check ""   {1 S 2 S { {1 2} {3 4} } sumx}    "{ ??? a matrix is entered as \[ \[1 2\] \[3 4\] \]\nsumx ???\n0"
+check ""   {{ 1 2 } { {1 2} {3 4} } n}       "{ ??? a matrix is entered as \[ \[1 2\] \[3 4\] \]\nn ???\n0"
+# the exponential of a matrix whose norm overflows: at once, not after 2**31 squarings
+check ""   {[[1e308 1e308][0 1e308]] exp 0 *}   "exp ??? overflow\n\[ \[0 0\] \[0 0\] \]"
+# an integral that overflows is not a result
+check ""   {prgm lbl .f 1e307 rtn prgm 2 10 integ .f}        "integ .f ??? did not converge\n10"
+check ""   {prgm lbl .f 1e307 rtn prgm 2 10 integ .f drop 1 +}   "integ .f ??? did not converge\n3"
+# mod of a large y (ifx's modulo lost it)
+check ""   {1e16 3 mod}                      "1"
+check ""   {1e17 360 mod}                    "280"
+check ""   {1 0.1 mod}                       "0.100000"
+check ""   {-7 3 mod}                        "2"
+check ""   {7 -3 mod}                        "-2"
+check ""   {-7 -3 mod}                       "-1"
+check ""   {6 3 mod}                         "0"
+check ""   {-6 3 mod}                        "0"
+# reciprocal functions where the function itself is 0 or overflows
+check ""   {0 acot}                          "90"
+check ""   {radians 0 acot 2 *}              "3.141593"
+check ""   {1000 sech}                       "0"
+check ""   {800 csch}                        "0"
+check ""   {-800 csch}                       "0"
+check "-c" {1000i sec}                       "0"
+check "-c" {1000i csc}                       "0"
+check ""   {0 csch}                          "csch ??? out of range\n0"
+# per cent of a number near the top of the range
+check ""   {1e308 10 %}                      "10.000000E+306"
+check ""   {200 15 %}                        "30"
+# a program of more than 999 steps
+set result [exec -ignorestderr -- {*}$hp_cmd "prgm [string repeat {1 } 1000] prgm list ="]
+if {[lrange [split $result \n] end-2 end-1] eq {{999 1} {1000 1}}} {
+    pass "step 1000 is numbered 1000"
+} else {
+    fail "step 1000 => '[string range $result end-30 end]'"
+}
+# a conversion out of range shows no result
+check ""   {1.7e308 mi}                      "mi ??? out of range\n170.000000E+306"
+# inf and nan are not data
+check ""   {{ 1 nan 3 } ux}                  "nan ???\n2"
+check ""   {{ 1 inf 3 } ux}                  "inf ???\n2"
+check ""   {{ 1,inf 3,4 } n}                 "1,inf ???\n1"
+# a list is sorted for its median and quartiles
+check ""   {{ 5 3 9 1 7 2 8 } mx}            "5"
+check ""   {{ 5 3 9 1 7 2 8 } lqx}           "2.500000"
+check ""   {{ 5 3 9 1 7 2 8 } uqx}           "7.500000"
+check ""   {{ 2 2 1 1 3 3 } mx}              "2"
+check ""   {{ -1 -5 0 4 } minx}              "-5"
+# sums past the top of the range are shown as overflow, and are no result
+check_lines {} {{1e308 S} {1e308 S}} "0\nn = 1  sumx = 100.000000E+306\n0\nn = 2  sumx = overflow\n0"
+check ""   {1e308 S 1e308 S sumx}            "sumx ??? out of range\n0"
+check ""   {{ 1e308 1e308 } mx}              "100.000000E+306"
+check ""   {{ 1e308 1e308 } sumx2 1}         "sumx2 ??? out of range\n1"
+# a long line: 250,000 additions
+# (a million characters: aof and flang stopped at 65,000, ifx at 840,000)
+if {[catch {exec -ignorestderr -- {*}$hp_cmd -np << "0 [string repeat {1 + } 250000]\nq\n"} result]} {
+    fail "a line of a million characters => hp failed: [lindex [split $result \n] end]"
+} elseif {[lindex [split $result \n] end] eq "250000"} {
+    pass "a line of a million characters"
+} else {
+    fail "a line of a million characters => '[string range $result end-40 end]'"
+}
+# the options most people try first
+foreach {long short} {--help -h --version -V} {
+    set a [exec -ignorestderr -- {*}$hp_cmd $long]
+    set b [exec -ignorestderr -- {*}$hp_cmd $short]
+    if {$a eq $b && $a ne ""} {pass "$long is $short"} else {fail "$long => '$a', $short => '$b'"}
+}
 
 # Summary
 puts "\nPassed: $n_passed  Failed: $n_failed"

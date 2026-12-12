@@ -4,7 +4,6 @@ program test_amap
     implicit none
     
     type(amap_t) :: my_amap
-    type(value_t) :: x
     
     write(output_unit,fmt='(a)',advance='no') 'checking set ... '
     call my_amap%set('one',1.0d0)
@@ -27,7 +26,7 @@ program test_amap
     end if
     
     write(output_unit,fmt='(a)',advance='no') 'checking data ... '
-    if (my_amap%get('four') == 4.0d0) then
+    if (my_amap%get_value('four') == 4.0d0) then
         write(output_unit,'(a)') 'passed'
     else
         write(output_unit,'(a)') 'FAILED'

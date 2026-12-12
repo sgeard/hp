@@ -1,4 +1,4 @@
-.PHONY: all clean veryclean distclean utest ftest doctest check depcheck help windows wintest
+.PHONY: all clean veryclean distclean utest ftest doctest check depcheck help windows wintest tktest fuzz
 .SUFFIXES:
 .DEFAULT_GOAL := all
 
@@ -20,10 +20,11 @@ ifndef WIN
 -include $(OPTIONS_FNAME)
 endif
 
-# gfortran/flang mishandle LEN-parameterised module variables (a module-scope
-# stack_t(5) yields a 0-sized component), so they use the fixed-size (non-PDT)
-# implementation; PDT stays the ifx/lfortran path. rpn_stack.f90 self-selects
-# this from the compiler's own predefined macro, so no -DNO_PDT is needed here.
+# The calculator works in non-stop arithmetic: a command may make an Infinity
+# or a NaN, which is then refused and the stack put back (apply_calc). A
+# program that traps on them (gfortran's debug options) ends at 0 ln instead,
+# so hp's own objects are never built to trap.
+F_BUILD := $(filter-out -ffpe-trap=%,$(F_BUILD))
 
 all: $(OPTIONS_FNAME) hp$(EXT) utest_numerical$(EXT) utest_program$(EXT) utest_solve$(EXT) utest_matrix$(EXT)
 
@@ -35,7 +36,7 @@ all: $(OPTIONS_FNAME) hp$(EXT) utest_numerical$(EXT) utest_program$(EXT) utest_s
 # behind sv, svd, rank, cond and pinv, the eigenvalues behind ev and eig) are
 # vendored into src/ and built as hp's own modules.
 ADIFF_URL   := https://github.com/sgeard/autodiff.git
-ADIFF_TAG   := v1.0.0
+ADIFF_TAG   := v1.1.0
 ADIFF_CLONE := autodiff
 ADIFF_DIR   ?= $(firstword $(wildcard ../../autodiff-git) $(ADIFF_CLONE))
 
@@ -57,11 +58,12 @@ ADIFF_LIB := avd
 idir    := $(ADIFF_DIR)/$(ODIR)
 AVD_LIB := $(idir)/lib$(ADIFF_LIB).a
 AVD_MOD := $(idir)/avd.mod
+AVD_SOLVE_MOD := $(idir)/avd_solve.mod
 
 .PHONY: avd_lib
 avd_lib: | $(ADIFF_DIR)/Makefile
 	$(MAKE) -C $(ADIFF_DIR) F=$(F) $(if $(debug),debug=1)
-$(AVD_LIB) $(AVD_MOD): avd_lib ;
+$(AVD_LIB) $(AVD_MOD) $(AVD_SOLVE_MOD): avd_lib ;
 
 F_OPTS  := $(F_BASE) $(F_BUILD) $(MOD_OPTS) -I$(idir)
 LFLAGS  := $(F_LOPTS) -L$(idir) -l$(ADIFF_LIB)
@@ -69,13 +71,12 @@ HP_LFLAGS := $(LFLAGS)
 
 else
 # --- Windows cross-build (MinGW-w64, 64-bit), the sub-make of `windows` ---
-# autodiff's Makefile knows no cross compiler, so its two sources are
+# autodiff's Makefile knows no cross compiler, so its four sources are
 # compiled here into $(ODIR) beside hp's own objects; depends.mk orders the
 # rest as usual.
 # -static gives a self-contained .exe (no libgfortran DLLs). Under -static
 # libgfortran's runtime pulls a fortify symbol from libssp, which gfortran's
 # trailing runtime libraries come too late to resolve: -u forces it in.
-# rpn_stack.f90 picks the non-PDT stack from __GFORTRAN__, as natively.
 # hp.exe carries hp_utf8.manifest (UTF-8 code page): without it Windows
 # passes command-line arguments in the ANSI code page and 98.6°F is misread.
 FCMD     := x86_64-w64-mingw32-gfortran
@@ -86,20 +87,26 @@ EXT      := .exe
 # hp_sys_sm.f90 chooses the Windows calls by it.
 F_OPTS   := -cpp -D_WIN32 -Wall -O2 $(F_EXTRA_GF) -J$(ODIR) -I$(ODIR)
 # The autodiff objects stand in for its archive
-AVD_LIB  := $(ODIR)/avd.o $(ODIR)/avd_sm.o
+AVD_LIB  := $(ODIR)/avd.o $(ODIR)/avd_sm.o $(ODIR)/avd_solve.o $(ODIR)/avd_solve_sm.o
 AVD_MOD  := $(ODIR)/avd.mod
+AVD_SOLVE_MOD := $(ODIR)/avd_solve.mod
 LFLAGS    := $(AVD_LIB) -static -Wl,-u,__strcpy_chk -lssp
 HP_LFLAGS := $(ODIR)/hp_utf8.res.o $(LFLAGS)
 
 $(ODIR)/hp_utf8.res.o: hp_utf8.rc hp_utf8.manifest | $(ODIR)
 	$(WIN_RC) $< -o $@
 hp$(EXT): $(ODIR)/hp_utf8.res.o
-$(ADIFF_DIR)/src/avd.f90 $(ADIFF_DIR)/src/avd_sm.f90: | $(ADIFF_DIR)/Makefile
+$(ADIFF_DIR)/src/avd.f90 $(ADIFF_DIR)/src/avd_sm.f90 $(ADIFF_DIR)/src/avd_solve.f90 $(ADIFF_DIR)/src/avd_solve_sm.f90: | $(ADIFF_DIR)/Makefile
 $(ODIR)/avd.o: $(ADIFF_DIR)/src/avd.f90 | $(ODIR)
 	$(FCMD) -c $(F_OPTS) -o $@ $<
 $(ODIR)/avd_sm.o: $(ADIFF_DIR)/src/avd_sm.f90 $(ODIR)/avd.o
 	$(FCMD) -c $(F_OPTS) -o $@ $<
+$(ODIR)/avd_solve.o: $(ADIFF_DIR)/src/avd_solve.f90 $(ODIR)/avd.o
+	$(FCMD) -c $(F_OPTS) -o $@ $<
+$(ODIR)/avd_solve_sm.o: $(ADIFF_DIR)/src/avd_solve_sm.f90 $(ODIR)/avd_solve.o
+	$(FCMD) -c $(F_OPTS) -o $@ $<
 $(AVD_MOD): $(ODIR)/avd.o ;
+$(AVD_SOLVE_MOD): $(ODIR)/avd_solve.o ;
 endif
 
 # --- Module dependencies: depends.mk, written by tf_bld.tcl ---
@@ -110,6 +117,7 @@ TF_ENTRIES := hp=app/main.f90 utest_numerical=test/utest_numerical.f90 utest_pro
 TF_SRCS    := $(wildcard src/*.f90 app/*.f90 test/*.f90)
 # A source using the sibling's module depends on that module's .mod
 TF_EXT_avd  := $(AVD_MOD)
+TF_EXT_avd_solve := $(AVD_SOLVE_MOD)
 
 ifeq ($(filter clean veryclean distclean help depcheck,$(MAKECMDGOALS)),)
 include depends.mk
@@ -127,6 +135,7 @@ depends.mk: $(TF_BLD) GNUmakefile $(TF_SRCS) $(TF_SOURCES)
 # unimplemented separate procedure fails here, not at the link
 depcheck:
 	tclsh $(TF_BLD) -Werror -o depends.mk $(TF_ARGS)
+
 
 # --- Compilation: one pattern rule; depends.mk supplies the prerequisites ---
 $(ODIR)/%.o: %.f90 | $(ODIR)
@@ -162,17 +171,24 @@ $(ODIR):
 FAILS_OPT := $(if $(FAILS),-fails)
 
 ftest: hp$(EXT)
-	@tclsh test_hp.tcl $(FAILS_OPT)
+	@tclsh test_hp.tcl $(FAILS_OPT) ./hp$(EXT)
 
 # MANUAL.md: its structure, and every example in it run through hp
 doctest: hp$(EXT)
-	@tclsh test_manual.tcl
+	@tclsh test_manual.tcl ./hp$(EXT)
 
 check: depcheck utest ftest doctest
 
 tktest: hp$(EXT)
 	@tclsh test_mdview.tcl
-	@tclsh test_hp_tk.tcl
+	@HP_EXE=./hp$(EXT) tclsh test_hp_tk.tcl
+
+# Random sessions, looking for a crash, a hang or an Infinity on the stack
+# (fuzz.tcl). Not part of check: it types something new each time, unless
+# FUZZ_SEED is given. FUZZ_N sessions; failures are kept in fuzz-failures/.
+FUZZ_N ?= 20000
+fuzz: hp$(EXT)
+	@tclsh fuzz.tcl -n $(FUZZ_N) $(if $(FUZZ_SEED),-seed $(FUZZ_SEED)) -keep fuzz-failures ./hp$(EXT)
 
 # --- Windows -----------------------------------------------------------------
 # `make windows` cross-compiles hp.exe and the unit tests (standalone,
@@ -219,11 +235,11 @@ veryclean: clean
 	@rm -vfr $(ODIR)
 
 distclean:
-	@rm -vrf obj_* *~ *.mod *.smod foptions_*.mk depends.mk hp hp_d utest_numerical utest_numerical_d utest_program utest_solve utest_matrix *.exe
+	@rm -vrf obj_* *~ *.mod *.smod foptions_*.mk depends.mk hp hp_d $(foreach t,numerical program solve matrix,utest_$(t) utest_$(t)_d) *.exe fuzz-failures
 	@rm -rf $(ADIFF_CLONE)
 
 help:
-	@echo "Targets : utest, ftest, doctest, check (depcheck utest ftest doctest), depcheck, tktest, hp$(EXT), clean, veryclean, distclean"
+	@echo "Targets : utest, ftest, doctest, check (depcheck utest ftest doctest), depcheck, tktest, fuzz (FUZZ_N=20000 FUZZ_SEED=), hp$(EXT), clean, veryclean, distclean"
 	@echo "          windows (hp.exe, MinGW-w64), wintest (its tests under wine in podman)"
 	@echo "Options : F=gfortran|ifx|lfortran|flang|aof (default ifx)  debug=1  FAILS=1 (ftest/wintest: failures only)"
 	@echo "TF_ENTRIES = $(TF_ENTRIES)"

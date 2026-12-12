@@ -1,12 +1,6 @@
 ! Part of the calculator (calc_state): the state's own procedures: starting,
 ! the modes, showing the stack, one token at a time (apply_command), errors,
 ! undo, and the checks and calls every command shares.
-!
-! As in calc_state.f90: gfortran and flang have the stack without its
-! length parameter
-#if (defined(__GFORTRAN__) || defined(__flang__)) && !defined(NO_PDT)
-#   define NO_PDT
-#endif
 submodule (calc_state) calc_state_sm
     use hp_program, only: step_kind, needs_label, STEP_RTN, STEP_STOP
     implicit none
@@ -260,14 +254,13 @@ contains
     module subroutine apply_calc(command, ok)
         character(*), intent(in) :: command
         logical, intent(out)     :: ok
-#ifdef NO_PDT
         type(stack_t)        :: held
-#else
-        type(stack_t(5))     :: held
-#endif
         held = stack
         call calc_token(command, ok)
-        if (stack%finite()) return
+        ! Refused only when the command made a sound stack unsound: were an
+        ! Infinity ever to reach the stack by some other way, drop and cl
+        ! must still be there to remove it
+        if (stack%finite() .or. .not. held%finite()) return
         stack = held
         call report_error(command//' ??? out of range')
     end subroutine apply_calc
@@ -278,6 +271,7 @@ contains
         d%n     = n_seq
         d%is_x  = seq_is_x
         d%stats = stats
+        d%stale = stats_stale
         allocate(d%x(n_seq), d%y(0))
         if (n_seq == 0) return
         d%x = x_seq(1:n_seq)
@@ -289,6 +283,7 @@ contains
         n_seq    = d%n
         seq_is_x = d%is_x
         stats    = d%stats
+        stats_stale = d%stale
         x_seq    = d%x
         y_seq    = d%y
     end subroutine restore_data
@@ -478,12 +473,12 @@ contains
 
     ! A function of x. In either mode a value in polar form is worked on in
     ! cartesian form and the result put back in polar form.
-    module subroutine invoke_unary(action, command)
-        procedure(unary_f), pointer, intent(in) :: action
+    module subroutine invoke_unary(op, command)
+        integer, intent(in)      :: op   !! a row of the function table
         character(*), intent(in) :: command
         logical :: is_cart, was_real
         type(rpn_t) :: z
-        if (matrix_function(action, command)) return
+        if (matrix_function(op, command)) return
         if (.not. require_operands(1, command)) return
         z = stack%peek(1)
         is_cart = z%is_cartesian()
@@ -491,7 +486,7 @@ contains
             z = to_cartesian(z)
         end if
         was_real = z%is_real()
-        z = action(z)
+        z = apply_function(op, z)
         if (complex_refused(was_real, z, command)) return
         call plain_zeros(z)
         if (.not. is_cart) then

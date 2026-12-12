@@ -222,9 +222,10 @@ namespace eval hp {
             }
         } elseif {$line ne {}} {
             set regbuf {}
-            # hp flags errors as '<cmd> ???', optionally followed by a reason
+            # hp flags errors as '<cmd> ???' or, for a command that takes a
+            # name, '<cmd> <name> ???' (gto .zz ???), optionally followed by a reason
             # ('+ ??? needs 2 operands').
-            set kind [expr {[regexp {^\S+ \?\?\?( |$)} $line] ? {error} : {info}}]
+            set kind [expr {[regexp {^\S+( \S+)? \?\?\?( |$)} $line] ? {error} : {info}}]
             fire message $line $kind
         }
     }
@@ -274,6 +275,23 @@ namespace eval gui {
         after 400 [list catch [list focus -force $w(entry)]]
     }
 
+    # A fixed-font text that scrolls, filling frame f: read-only, and dragged
+    # to scroll on a touch screen. Returns the text; args are its options.
+    proc scrolled_text {f args} {
+        set tw [text $f.t -width 24 -font TkFixedFont -wrap none \
+            -state disabled {*}$args]
+        set sb [ttk::scrollbar $f.sb -orient vertical -command [list $tw yview]]
+        $tw configure -yscrollcommand [list $sb set]
+        if {[llength [info commands dragscroll::attach]]} {
+            dragscroll::attach $tw
+        }
+        grid $tw -row 0 -column 0 -sticky nsew
+        grid $sb -row 0 -column 1 -sticky ns
+        grid columnconfigure $f 0 -weight 1
+        grid rowconfigure $f 0 -weight 1
+        return $tw
+    }
+
     proc build {} {
         variable w
         wm title . {hp calculator}
@@ -289,18 +307,8 @@ namespace eval gui {
 
         # History pane (top): scrolling transcript.
         set hf [ttk::labelframe .histf -text History -padding 2]
-        set h_tw [text $hf.t -width 24 -height 12 -font TkFixedFont -wrap none \
-            -state disabled]
-        set h_sb [ttk::scrollbar $hf.sb -orient vertical -command [list $h_tw yview]]
-        $h_tw configure -yscrollcommand [list $h_sb set]
-        if {[llength [info commands dragscroll::attach]]} {
-            dragscroll::attach $h_tw
-        }
+        set h_tw [scrolled_text $hf -height 12]
         $h_tw tag configure error -foreground red
-        grid $h_tw -row 0 -column 0 -sticky nsew
-        grid $h_sb -row 0 -column 1 -sticky ns
-        grid columnconfigure $hf 0 -weight 1
-        grid rowconfigure $hf 0 -weight 1
 
         # Program pane (between History and Stack): the listing, shown only
         # while there is a program. Button-1 on a step moves the edit pointer
@@ -308,19 +316,9 @@ namespace eval gui {
         # so the step is taken on release and only if the press was a tap.
         variable prog_rows
         set pf [ttk::labelframe .progf -text Program -padding 2]
-        set p_tw [text $pf.t -width 24 -height $prog_rows -font TkFixedFont \
-            -wrap none -state disabled -cursor {}]
-        set p_sb [ttk::scrollbar $pf.sb -orient vertical -command [list $p_tw yview]]
-        $p_tw configure -yscrollcommand [list $p_sb set]
-        if {[llength [info commands dragscroll::attach]]} {
-            dragscroll::attach $p_tw
-        }
+        set p_tw [scrolled_text $pf -height $prog_rows -cursor {}]
         $p_tw tag configure mark -background {#ffe9a8}
         bind $p_tw <ButtonRelease-1> {gui::pick_step %W @%x,%y}
-        grid $p_tw -row 0 -column 0 -sticky nsew
-        grid $p_sb -row 0 -column 1 -sticky ns
-        grid columnconfigure $pf 0 -weight 1
-        grid rowconfigure $pf 0 -weight 1
 
         # Classic entry, not ttk::entry: the SDLtk ttk theme on AndroWish ignores
         # -fieldbackground, so the pale-green field never appeared there. A plain
@@ -577,8 +575,9 @@ namespace eval gui {
                 pack $w(manual) -fill both -expand 1
                 wm protocol $top WM_DELETE_WINDOW [list wm withdraw $top]
             }
-            wm deiconify .manual
-            raise .manual
+            set top [winfo toplevel $w(manual)]
+            wm deiconify $top
+            raise $top
         }
         manual::show $topic
     }

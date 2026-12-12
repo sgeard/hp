@@ -76,7 +76,7 @@ foreach i $heads {
 #
 # Every command opens a section when it is typed after '?': it is a key or
 # a name of a heading (not merely the start of one). The commands are the names in the case
-# lists of hp's command dispatcher (so one added there has to be given a
+# lists of hp's command dispatcher and in its table of functions (so one added has to be given a
 # section), with those it takes by other routes listed here.
 
 proc resolves {name} {
@@ -98,25 +98,48 @@ set commands {
 }
 lappend commands ← π °F °C ° \" ' '' \}
 
-# beside this script, or in src/ where the sources are laid out for fpm
-set source [file join $dir calc_token_sm.f90]
-if {![file exists $source]} { set source [file join $dir src calc_token_sm.f90] }
-set n_source 0
-if {[file exists $source]} {
+# The source file `name`: beside this script, or in src/ where the sources
+# are laid out for fpm
+proc source_lines {name} {
+    global dir
+    set source [file join $dir $name]
+    if {![file exists $source]} { set source [file join $dir src $name] }
+    if {![file exists $source]} { return {} }
     set f [open $source r]
     fconfigure $f -encoding utf-8
-    set in_dispatch 0
-    foreach line [split [read $f] \n] {
-        if {[regexp {^\s*(module )?subroutine calc_token\(} $line]} { set in_dispatch 1 }
-        if {[regexp {^\s*end subroutine calc_token} $line]} { set in_dispatch 0 }
-        if {!$in_dispatch || ![regexp {^\s*case\s*\((.*)\)\s*$} $line -> names]} continue
-        foreach {- name} [regexp -all -inline {'([^']+)'} $names] {
-            lappend commands $name
-            incr n_source
-        }
-    }
+    set lines [split [read $f] \n]
     close $f
+    return $lines
+}
+
+# The quoted names of a line of source
+proc quoted_names {text} {
+    set names {}
+    foreach {- name} [regexp -all -inline {'([^']+)'} $text] { lappend names $name }
+    return $names
+}
+
+# the case lists of the dispatcher and of the procedures it hands on to
+set n_source 0
+foreach line [source_lines calc_token_sm.f90] {
+    if {![regexp {^\s*case\s*\((.*)\)\s*$} $line -> names]} continue
+    foreach name [quoted_names $names] {
+        lappend commands $name
+        incr n_source
+    }
+}
+# the table of the functions of one number
+set n_table 0
+foreach line [source_lines rpn_stack_sm.f90] {
+    if {![regexp {^\s*call add_(op|root_step)\((.*)\)\s*$} $line -> - names]} continue
+    foreach name [quoted_names $names] {
+        lappend commands $name
+        incr n_table
+    }
+}
+if {$n_source + $n_table > 0} {
     check {$n_source > 100} {the command dispatcher was read}
+    check {$n_table > 50} {the table of functions was read}
 }
 foreach name [lsort -unique $commands] {
     # complex literals are not commands: their section is found by search

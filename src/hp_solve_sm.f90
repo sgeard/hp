@@ -300,7 +300,10 @@ contains
         this%best = new
 
         threshold = INTEG_TOL*this%trap_abs
-        if (this%level >= MIN_LEVEL .and. this%err <= threshold .and. this%last_err <= threshold) then
+        if (.not. threshold <= huge(threshold)) then
+            ! The sums have overflowed: Infinity <= Infinity is no agreement
+            this%done = .true.
+        else if (this%level >= MIN_LEVEL .and. this%err <= threshold .and. this%last_err <= threshold) then
             this%converged_ = .true.
             this%done = .true.
         else if (this%level >= INTEG_LEVELS) then
