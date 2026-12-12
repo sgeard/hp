@@ -64,6 +64,9 @@ AVD_SOLVE_MOD := $(idir)/avd_solve.mod
 avd_lib: | $(ADIFF_DIR)/Makefile
 	$(MAKE) -C $(ADIFF_DIR) F=$(F) $(if $(debug),debug=1)
 $(AVD_LIB) $(AVD_MOD) $(AVD_SOLVE_MOD): avd_lib ;
+# Before any object of hp: a fresh clone has no autodiff directory yet, and
+# gfortran warns of an include directory that does not exist.
+$(ODIR): | $(AVD_LIB)
 
 F_OPTS  := $(F_BASE) $(F_BUILD) $(MOD_OPTS) -I$(idir)
 LFLAGS  := $(F_LOPTS) -L$(idir) -l$(ADIFF_LIB)
