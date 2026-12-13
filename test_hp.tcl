@@ -2567,6 +2567,23 @@ check ""   {0 csch}                          "csch ??? out of range\n0"
 # per cent of a number near the top of the range
 check ""   {1e308 10 %}                      "10.000000E+306"
 check ""   {200 15 %}                        "30"
+# the eigenvalues of a badly scaled matrix (were 1 and 1, 0 and 0, +-5.3e7 and 0.56, +-4e7 and -1.7)
+check ""   {[[1 1e16][1e-16 1]] ev}                    "\[ \[2\] \[0\] \]"
+check "-c" {[[0 1e16][-1e-16 0]] ev}                   "\[ \[i\] \[-i\] \]"
+check ""   {[[1 0 0][1e16 2 0][1e16 1e16 3]] ev}       "\[ \[3\] \[2\] \[1\] \]"
+check ""   {[[0 0 0][1e16 0 0][1e16 1e16 0]] ev}       "\[ \[0\] \[0\] \[0\] \]"
+check ""   {[[1 1e12][1e-30 1]] ev 1 1 get 1 - 1e9 *}  "1.000000"
+check ""   {[[1 1e16][1e-16 1]] eig}                   "\[ \[2 0\] \[0 0\] \]"
+# the exponential of a badly scaled matrix (was right to 8 digits, wrong in every entry, 2.4 2 5.3 in the corner, 0.54 off by 4e-9)
+check "" {fix4 [[1 1e16][1e-16 1]] exp 1 1 get 1 exp 1 cosh * / 1 - 1e9 * 1 +}  "1.0000"
+check "" {[[1 0][1e16 2]] exp}                      "\[ \[2.718282 0\] \[46.707743E+15 7.389056\] \]"
+check "" {[[0 0 0][1e16 0 0][1e16 1e16 0]] exp}     "\[ \[1 0 0\] \[10.000000E+15 1 0\] \[50.000000E+30 10.000000E+15 1\] \]"
+check "" {fix4 radians [[0 1e16][-1e-16 0]] exp 1 1 get 1 cos / 1 - 1e7 * 1 +}  "1.0000"
+check "-c" {fix4 [[0.3i 1e16][1e-16 0.3i]] exp 1 1 get abs 1 cosh / 1 - 1e7 * 1 +}  "1.0000"
+check "-c" {[[0.3i 1e16][1e-16 0.3i]] exp 2 1 get im 1e16 *}                    "0.347296"
+# what no chain of entries leads to is zero, not rounding (was -1.05e-13)
+check "" {[[4 0 0][1 6 0][5 4 2]] exp 1 2 get}      "0"
+check "" {[[1 1e308][0 2]] exp 0 *}                 "exp ??? overflow\n\[ \[0 0\] \[0 0\] \]"
 # a program of more than 999 steps
 set result [exec -ignorestderr -- {*}$hp_cmd "prgm [string repeat {1 } 1000] prgm list ="]
 if {[lrange [split $result \n] end-2 end-1] eq {{999 1} {1000 1}}} {

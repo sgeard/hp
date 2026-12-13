@@ -15,8 +15,20 @@
 ! carried back by Z.  All of it in complex arithmetic, a real matrix
 ! included: one code, no 2 x 2 blocks, at twice the arithmetic.  The
 ! conjugate symmetry a real matrix is owed is put back afterwards.
-! No balancing: a matrix whose rows and columns differ by many orders of
-! magnitude loses accuracy in its small eigenvalues.
+!
+! Before any of that the matrix is prepared as LAPACK prepares it, since
+! the QR iteration is accurate only to rounding in the largest entry:
+!   - reordered, so that the rows and then the columns with nothing off
+!     the diagonal stand last and first.  Their eigenvalues are then
+!     diagonal entries, and a triangular matrix, in whatever order its
+!     rows and columns were given, comes back with its diagonal exactly;
+!   - balanced, D^-1 A D with D a diagonal of powers of 2, until the
+!     largest entry off the diagonal of each row is level with that of
+!     its column.  The scaling is exact and the eigenvalues are those of
+!     the matrix as given.
+! An eigenvector carried back through D can lose what the balanced matrix
+! gave it, a component at rounding level there being scaled up; such a
+! vector is found afresh from the matrix as given (mend).
 !
 submodule (linalg) linalg_eig_sm
 
@@ -132,7 +144,7 @@ contains
         w = zero
         if (size(a) == 0) then
             ok = .true.
-        else if (any(a /= a) .or. maxval(abs(a)) > huge(one)) then
+        else if (.not. all_finite(a)) then
             call report(stat, errmsg, linalg_err_value, 'linalg_eig: an entry is not finite')
         else
             ok = .true.
@@ -160,21 +172,48 @@ contains
         complex(real64), allocatable, intent(out), optional :: v(:,:)
         integer,                      intent(out)           :: code
 
-        complex(real64), allocatable :: h(:,:), z(:,:), x(:,:), ev(:)
-        integer,         allocatable :: ord(:)
-        real(real64)                 :: big, hnorm
-        integer                      :: n, j, k, pick
+        complex(real64), allocatable :: g(:,:), h(:,:), z(:,:), x(:,:), ev(:)
+        integer,         allocatable :: ord(:), perm(:), e(:), p(:,:), up(:,:)
+        real(real64)                 :: hnorm
+        integer                      :: n, j, k, pick, was, top, shift
 
         n = size(a, 1)
         allocate(ev(n))
         ev = zero
-        big = zero
-        if (n > 0) big = maxval(abs(a))
-        if (big > zero) then
-            h = a / big
+        if (any(a /= zero)) then
+            ! g: a reordered; h: g balanced, its largest entry in [1/2, 1).
+            ! was and top are the binary exponents of the largest entry
+            ! before and after, so every change of scale is exact.
+            perm = reordering(a)
+            g    = a(perm,perm)
+            e    = balance(g, off_diagonal(g))
+            p    = exponent(max(abs(real(g, real64)), abs(aimag(g))))
+            up   = spread(e, 1, n) - spread(e, 2, n)
+            was  = maxval(p, mask = g /= zero)
+            top  = maxval(p + up, mask = g /= zero)
+            h    = times2(g, up - top)
             hnorm = sqrt(sum(real(h * conjg(h), real64)))
             call schur_vectors(h, hnorm, present(v), ev, z, x, code)
             if (from_real) call conjugate_pairs(ev, x, h, z, hnorm)
+            vectors: if (present(v)) then
+                ! Back through D, the largest exponent brought to zero
+                ! first so that nothing overflows, and through the order
+                if (any(e /= 0)) then
+                    do k = 1, n
+                        shift = maxval(e + exponent(max(abs(real(x(:,k), real64)), abs(aimag(x(:,k))))), &
+                                       mask = x(:,k) /= zero)
+                        x(:,k) = turned(times2(x(:,k), e - shift))
+                    end do
+                    call mend(times2(g, -was), from_real, times2(ev, top - was), x)
+                end if
+                if (any(perm /= [(j, j = 1, n)])) then
+                    x(perm,:) = x
+                    do k = 1, n
+                        x(:,k) = turned(x(:,k))
+                    end do
+                end if
+            end if vectors
+            ev = times2(ev, top)
         else
             code = linalg_ok
             allocate(x(merge(n, 0, present(v)), n))
@@ -195,9 +234,93 @@ contains
             end do place
             ord(pick) = j
         end do
-        w = ev(ord) * big
+        w = ev(ord)
         if (present(v)) v = x(:,ord)
     end subroutine general
+
+    ! The order that brings out what is already triangular in a: a(perm,
+    ! perm) is [T1 X Y; 0 B Z; 0 0 T2], T1 and T2 upper triangular.  A row
+    ! with nothing off the diagonal among those still in play goes last
+    ! (T2, built upwards); then a column with nothing off the diagonal
+    ! goes first (T1).  The search for a row is from the bottom and for a
+    ! column from the top, so a matrix that is upper triangular as given
+    ! keeps its order.
+    pure function reordering(a) result(perm)
+        complex(real64), intent(in) :: a(:,:)
+        integer, allocatable        :: perm(:)
+
+        logical, allocatable :: off(:,:)
+        integer              :: n, i, lo, hi, found, keep
+
+        n = size(a, 1)
+        perm = [(i, i = 1, n)]
+        off = off_diagonal(a)
+        lo = 1
+        hi = n
+        rows: do while (hi >= lo)
+            found = findloc([(any(off(perm(i),perm(lo:hi))), i = lo, hi)], .false., dim = 1, back = .true.)
+            if (found == 0) exit rows
+            i = lo + found - 1
+            keep = perm(i)
+            perm(i) = perm(hi)
+            perm(hi) = keep
+            hi = hi - 1
+        end do rows
+        cols: do while (hi >= lo)
+            found = findloc([(any(off(perm(lo:hi),perm(i))), i = lo, hi)], .false., dim = 1)
+            if (found == 0) exit cols
+            i = lo + found - 1
+            keep = perm(i)
+            perm(i) = perm(lo)
+            perm(lo) = keep
+            lo = lo + 1
+        end do cols
+    end function reordering
+
+    ! The vectors that balancing spoilt, found afresh.  a is the matrix
+    ! before balancing, w its eigenvalues and x the vectors carried back.
+    ! Each is held to what the QR iteration gives without balancing,
+    ! A x - w x at the rounding level of A; one that fails comes instead
+    ! from the Schur form of a itself (made once, and only if wanted), by
+    ! the inverse iteration of again.  The eigenvalue is not touched: it
+    ! is the better one.  from_real: the vector of a real eigenvalue is
+    ! made real, and that of a complex one given to its conjugate too.
+    !
+    ! Should the iteration on a not converge, the vectors stay as they
+    ! are.
+    pure subroutine mend(a, from_real, w, x)
+        complex(real64), intent(in)    :: a(:,:)
+        logical,         intent(in)    :: from_real
+        complex(real64), intent(in)    :: w(:)
+        complex(real64), intent(inout) :: x(:,:)
+
+        complex(real64), allocatable :: t(:,:), z(:,:), unused(:,:), wt(:)
+        real(real64)                 :: re(size(w)), anorm, tol
+        integer                      :: n, j, k, code
+
+        n = size(w)
+        anorm = sqrt(sum(real(a * conjg(a), real64)))
+        tol = real(100 * n, real64) * epsilon(one) * anorm
+        each: do k = 1, n
+            if (maxval(abs(matmul(a, x(:,k)) - w(k) * x(:,k))) <= tol) cycle each
+            if (.not. allocated(t)) then
+                t = a
+                allocate(wt(n))
+                call schur_vectors(t, anorm, .true., wt, z, unused, code)
+                if (code /= linalg_ok) exit each
+            end if
+            call again(k, w, x, t, z, anorm)
+            if (.not. from_real) cycle each
+            if (aimag(w(k)) == zero) then
+                re = real(x(:,k), real64)
+                x(:,k) = re / norm2(re)
+            else
+                do j = 1, n
+                    if (w(j) == conjg(w(k))) x(:,j) = conjg(x(:,k))
+                end do
+            end if
+        end do each
+    end subroutine mend
 
     pure function before(a, b) result(first)
         complex(real64), intent(in) :: a, b

@@ -15,13 +15,13 @@
         end if
         allocate(d(n), source = zero)
 
-        big = zero
-        if (size(a) > 0) big = maxval(abs(a))
-        if (any(a /= a) .or. big > huge(big)) then
+        if (.not. all_finite(a)) then
             w = d
             call report(stat, errmsg, linalg_err_value, 'linalg_eigh: an entry is not finite')
             return
         end if
+        big = zero
+        if (size(a) > 0) big = maxval(abs(a))
 
         ! V starts as the identity; with no rows when it is not wanted
         need_v = present(v)

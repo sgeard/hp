@@ -2,6 +2,7 @@
 !
 submodule (linalg) linalg_sm
 
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
 
     real(real64), parameter :: zero = 0.0_real64
@@ -665,5 +666,95 @@ contains
         if (present(stat))   stat = code
         if (present(errmsg)) errmsg = text
     end subroutine fail
+
+    ! ------------------------------------------------------------------
+    ! Finite-entry inquiry, shared by the sibling submodules
+    ! ------------------------------------------------------------------
+    pure module function all_finite_r(a) result(ok)
+        real(real64), intent(in) :: a(:,:)
+        logical                  :: ok
+
+        ok = all(ieee_is_finite(a))
+    end function all_finite_r
+
+    pure module function all_finite_c(a) result(ok)
+        complex(real64), intent(in) :: a(:,:)
+        logical                     :: ok
+
+        ok = all(ieee_is_finite(real(a, real64))) .and. all(ieee_is_finite(aimag(a)))
+    end function all_finite_c
+
+    ! ------------------------------------------------------------------
+    ! Scaling by powers of 2, shared by linalg_eig and linalg_expm
+    ! ------------------------------------------------------------------
+    ! c 2**k, exact short of overflow and underflow.
+    elemental module function times2_r(c, k) result(s)
+        real(real64), intent(in) :: c
+        integer,      intent(in) :: k
+        real(real64)             :: s
+
+        s = scale(c, k)
+    end function times2_r
+
+    elemental module function times2_c(c, k) result(s)
+        complex(real64), intent(in) :: c
+        integer,         intent(in) :: k
+        complex(real64)             :: s
+
+        s = cmplx(scale(real(c, real64), k), scale(aimag(c), k), real64)
+    end function times2_c
+
+    ! Where a is not zero, the diagonal left out.
+    pure module function off_diagonal(a) result(off)
+        complex(real64), intent(in) :: a(:,:)
+        logical, allocatable        :: off(:,:)
+        integer                     :: i
+
+        off = a /= zero
+        do i = 1, size(a, 1)
+            off(i,i) = .false.
+        end do
+    end function off_diagonal
+
+    ! Balancing: the exponents e for which D^-1 A D, D = diag(2**e), has
+    ! the largest of the entries that count in each row within a factor
+    ! of 4 of that of its column (its entry i,j is a(i,j) 2**(e(j) -
+    ! e(i))).  among marks the entries that count: all that are not zero
+    ! and off the diagonal for linalg_eig, fewer for linalg_expm; never
+    ! one on the diagonal, which is the same whatever D is.
+    !
+    ! Only the binary exponents of the entries are looked at and all the
+    ! arithmetic is in integers, so nothing can overflow.  Row and column
+    ! i are brought level in turn, each time undoing a little of what was
+    ! done for the others, until a whole pass moves nothing.
+    !
+    ! A row or a column with nothing that counts is left as it is, since
+    ! no scaling brings nothing level with something.
+    pure module function balance(a, among) result(e)
+        complex(real64), intent(in) :: a(:,:)
+        logical,         intent(in) :: among(:,:)
+        integer, allocatable        :: e(:)
+
+        integer, parameter   :: max_passes = 100
+        integer, allocatable :: p(:,:)
+        integer              :: n, i, pass, step
+        logical              :: moved
+
+        n = size(a, 1)
+        allocate(e(n), source = 0)
+        p = exponent(max(abs(real(a, real64)), abs(aimag(a))))
+        passes: do pass = 1, max_passes
+            moved = .false.
+            level: do i = 1, n
+                if (.not. any(among(i,:))) cycle level
+                if (.not. any(among(:,i))) cycle level
+                step = (maxval(p(i,:) + e, mask = among(i,:)) - maxval(p(:,i) - e, mask = among(:,i)) - 2 * e(i)) / 2
+                if (step == 0) cycle level
+                e(i) = e(i) + step
+                moved = .true.
+            end do level
+            if (.not. moved) exit passes
+        end do passes
+    end function balance
 
 end submodule linalg_sm

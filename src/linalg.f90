@@ -60,11 +60,13 @@
 !                  symmetric or a complex Hermitian matrix, by two-sided
 !                  Jacobi rotations (linalg_eig_sm.f90)
 !     linalg_eig   eigenvalues and eigenvectors of any square matrix, real
-!                  or complex: Hessenberg form, then shifted QR in complex
-!                  arithmetic.  A matrix that is exactly symmetric or
-!                  Hermitian is passed to linalg_eigh.
+!                  or complex: reordered and balanced, then Hessenberg
+!                  form and shifted QR in complex arithmetic.  A matrix
+!                  that is exactly symmetric or Hermitian is passed to
+!                  linalg_eigh.
 !     linalg_expm  the matrix exponential, by scaling and squaring with a
-!                  Pade approximant (linalg_expm_sm.f90)
+!                  Pade approximant, the matrix balanced first when it
+!                  has to be halved (linalg_expm_sm.f90)
 !
 ! Errors are reported through the optional stat/errmsg pair; nothing in here
 ! stops the program.
@@ -249,6 +251,56 @@ module linalg
 
     end interface
 
+    ! True when no entry is a NaN or an infinity.  The ieee inquiry is used
+    ! because it raises no flag: an ordered comparison with a NaN (maxval
+    ! makes them) signals invalid, which stops a client built to trap on it.
+    interface all_finite
+        pure module function all_finite_r(a) result(ok)
+            real(real64), intent(in) :: a(:,:)
+            logical                  :: ok
+        end function all_finite_r
+
+        pure module function all_finite_c(a) result(ok)
+            complex(real64), intent(in) :: a(:,:)
+            logical                     :: ok
+        end function all_finite_c
+    end interface all_finite
+
+    ! Scaling by powers of 2, shared by linalg_eig and linalg_expm.
+    !
+    ! times2: c 2**k, exact short of overflow and underflow.
+    interface times2
+        elemental module function times2_r(c, k) result(s)
+            real(real64), intent(in) :: c
+            integer,      intent(in) :: k
+            real(real64)             :: s
+        end function times2_r
+
+        elemental module function times2_c(c, k) result(s)
+            complex(real64), intent(in) :: c
+            integer,         intent(in) :: k
+            complex(real64)             :: s
+        end function times2_c
+    end interface times2
+
+    interface
+        ! Where a is not zero, the diagonal left out.
+        pure module function off_diagonal(a) result(off)
+            complex(real64), intent(in) :: a(:,:)
+            logical, allocatable        :: off(:,:)
+        end function off_diagonal
+
+        ! The exponents e for which D^-1 A D, D = diag(2**e), is balanced:
+        ! the largest of the entries marked in among is level between
+        ! each row and its column.  among is false on the diagonal and
+        ! wherever a is zero.
+        pure module function balance(a, among) result(e)
+            complex(real64), intent(in) :: a(:,:)
+            logical,         intent(in) :: among(:,:)
+            integer, allocatable        :: e(:)
+        end function balance
+    end interface
+
     ! The thin singular value decomposition  A = U diag(s) V^H  of an m x n
     ! matrix, k = min(m,n):  s(k) real, >= 0 and descending;  u m x k and
     ! v n x k with orthonormal columns (V^H is V^T for a real matrix).
@@ -369,6 +421,13 @@ module linalg
     ! refused: the vectors of a repeated eigenvalue are then parallel, or
     ! nearly, and v is singular to working precision.
     !
+    ! The matrix is balanced first, so entries that differ by many orders
+    ! of magnitude do not cost the small eigenvalues their accuracy, and
+    ! the eigenvalues of a triangular matrix, its rows and columns in any
+    ! order, are its diagonal exactly.  A vector that the balancing would
+    ! spoil is found afresh from a as given, so that A v = w v holds to
+    ! rounding in the largest entry of a.
+    !
     ! Errors as linalg_eigh; linalg_err_converge is the iteration limit
     ! of the QR step, and w, v are then the last iterate.
     interface linalg_eig
@@ -393,10 +452,25 @@ module linalg
     ! matrix, real or complex; e has the kind of a. Every square matrix
     ! has one, a defective matrix included.
     !
+    ! Bad scaling is taken out first.  A matrix that has to be halved (a
+    ! 1-norm over about 5.4) is worked on as D^-1 A D, D a diagonal of
+    ! powers of 2 that brings its entries level, and D is undone
+    ! exactly: [1 1e16; 1e-16 1] is as good as [1 1; 1 1], and a
+    ! triangle with 1e16 below its diagonal as good as one with 1.  The
+    ! error is then about rounding times the size of the scaled matrix.
+    ! A smaller matrix is taken as it is and is good to rounding in the
+    ! largest entry of the result; an entry far below that may have no
+    ! digits.
+    !
+    ! An entry i,j that no chain of non-zero entries a(i,k1), a(k1,k2),
+    ! ... a(km,j) leads to is exactly zero: a triangular matrix has a
+    ! triangular exponential, its rows and columns in any order.
+    !
     ! linalg_err_shape: a is not square (e is 0 x 0).
     ! linalg_err_value: a NaN or an infinity in a (e is all zero).
-    ! linalg_err_range: the exponential overflows; e holds what was
-    ! computed, infinities and NaNs among it.
+    ! linalg_err_range: the exponential overflows; e is all zero when that
+    ! is seen before the computation, otherwise it holds what was computed,
+    ! infinities and NaNs among it.
     interface linalg_expm
         pure module subroutine expm_real(a, e, stat, errmsg)
             real(real64),                  intent(in)            :: a(:,:)

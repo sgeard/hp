@@ -2,9 +2,11 @@
         ! linalg_expm_sm.f90). The including procedure declares a, e, stat,
         ! errmsg and the work of its own kind: x, x2, x4, x6, u, v, vh,
         ! row, piv.
-        integer                   :: n, i, j, k, squarings, code
-        real(real64)              :: anorm, big
+        integer                   :: n, i, j, k, squarings, fewer, code
+        real(real64)              :: anorm, bnorm
         real(real64), allocatable :: w(:)
+        integer,      allocatable :: d(:), up(:,:)
+        logical,      allocatable :: reach(:,:)
 
         n = size(a, 1)
         if (size(a, 2) /= n) then
@@ -14,9 +16,7 @@
         end if
         allocate(e(n,n))
         e = zero
-        big = zero
-        if (n > 0) big = maxval(abs(a))
-        if (any(a /= a) .or. big > huge(big)) then
+        if (.not. all_finite(a)) then
             call report(stat, errmsg, linalg_err_value, 'linalg_expm: an entry is not finite')
             return
         end if
@@ -27,6 +27,14 @@
             if (code /= linalg_ok) then
                 call report(stat, errmsg, code, 'linalg_expm: no convergence')
                 return
+            end if
+            if (n > 0) then
+                ! exp of the largest eigenvalue overflows: refused here,
+                ! since 0 * Inf below would be an invalid operation
+                if (exp(maxval(w)) > huge(anorm)) then
+                    call report(stat, errmsg, linalg_err_range, 'linalg_expm: the result is out of range')
+                    return
+                end if
             end if
             x = vh
             do j = 1, n
@@ -45,7 +53,30 @@
             end if
             squarings = 0
             if (anorm > theta13) squarings = exponent(anorm / theta13)
-            x  = a * two**(-squarings)
+            ! When halving is needed, D^-1 A D in place of A if that
+            ! needs less of it: x(i,j) = a(i,j) 2**up(i,j)
+            reach = reaches(a /= zero)
+            x = a
+            allocate(up(n,n), source = 0)
+            if (squarings > 0) then
+                d  = exp_scaling(cmplx(a, kind = real64), reach)
+                up = spread(d, 1, n) - spread(d, 2, n)
+                x  = times2(a, up)
+                bnorm = maxval([(sum(abs(x(:,j))), j = 1, n)])
+                fewer = squarings
+                if (bnorm <= theta13) then
+                    fewer = 0
+                else if (bnorm <= huge(bnorm)) then
+                    fewer = exponent(bnorm / theta13)
+                end if
+                if (fewer < squarings) then
+                    squarings = fewer
+                else
+                    x  = a
+                    up = 0
+                end if
+            end if
+            x  = times2(x, -squarings)
             x2 = matmul(x, x)
             x4 = matmul(x2, x2)
             x6 = matmul(x4, x2)
@@ -87,12 +118,15 @@
                 end do
                 e(k,:) = e(k,:) / v(k,k)
             end do
+            ! What cannot be reached is zero, and the squaring keeps it so
+            where (.not. reach) e = zero
             do k = 1, squarings
                 e = matmul(e, e)
             end do
+            e = times2(e, -up)
         end if
 
-        if (any(e /= e) .or. any(abs(e) > huge(big))) then
+        if (.not. all_finite(e)) then
             call report(stat, errmsg, linalg_err_range, 'linalg_expm: the result is out of range')
         else
             call report(stat, errmsg, linalg_ok, '')
